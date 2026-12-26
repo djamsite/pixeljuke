@@ -8,15 +8,22 @@ A jukebox for your home server: your own albums, free music, radio, and clips of
 
 ## Why it was built
 
-It began at home as a small page that played clips of a retro game collection one after another, like an arcade machine waiting for a coin. Then music joined, then radio, then favourites and the phone. In the end it was the page that stayed open all evening, but it was made for one house only.
+Pixeljuke is made by a retro enthusiast, for everybody who still hears a title screen tune and knows the game before the logo appears.
 
-Pixeljuke is the fresh start that anybody can run, built on a few firm ideas:
+Old arcade machines had a trick. When nobody played, they played themselves: a few seconds of the game, the high scores, the lights, all to make you walk over with a coin. A collection at home has nothing like that. Hundreds of games sit in a list of file names, and the soundtracks lie in a folder somewhere else. You scroll, you cannot choose, and you close it again.
 
-- **One page for all of it.** Music or radio plays on while a game runs on the screen.
-- **It should feel like a machine.** Sticks, a cross and a big round knob, not one more grid of grey menus.
-- **What is yours stays yours.** It runs on your own computer, only reads your folders, and sends nothing to its makers.
-- **Easy to start, easy to trust.** One container or plain Python, no packages from others, no database.
-- **Bring what you have.** RomM is welcome but not needed, and neither are games.
+It started as one small page to bring that trick back. It played clips of the collection one after another, on a screen in the corner of the room. Again and again it showed a game that was long forgotten, and that was the fun of it. Then the soundtracks joined, then radio, then favourites and the phone. It became the page that stays open all evening.
+
+But it was made for one house only. Pixeljuke is the fresh start that anybody can run, and it holds on to what made those machines good:
+
+- **It invites you.** Boxes stand on a shelf with their art facing you, fly out when you rest on them, and show the game moving. No lists of file names.
+- **It has things to push and turn.** Sticks, a cross, a big round knob and chunky buttons, in nine looks that nod to the machines we grew up with.
+- **It glows.** Big pixels, dot letters and seven moving pictures that dance to the music.
+- **The music matters as much as the games.** Game soundtracks, chiptunes, your own albums or a radio station play on while a game runs on the screen.
+- **It is yours, like a cartridge on a shelf.** It runs on your own computer, only reads your folders, needs no account with us and sends nothing to its makers.
+- **You bring what you have.** RomM is welcome but not needed. A folder with clips will do, and so will music alone.
+
+Put it on the old monitor in the game room, on the TV at a retro night with friends, or on your phone. Press the big button and see what comes up.
 
 ## A look around
 

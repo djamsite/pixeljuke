@@ -78,18 +78,26 @@ Everything else is optional: internet for free music, radio and trailers; RomM o
 
 ## Start with Docker
 
-1. Download `compose.yaml` into an empty folder. Open it and change `./music` to the folder with your albums.
-2. Run `docker compose up -d`
-3. Run `docker compose logs pixeljuke` and copy the setup code.
-4. Open `http://<your server>:8130`, enter the code and choose a password.
+1. On the page of this repository press **Code**, then **Download ZIP**, and unpack it. Or use `git clone`.
+2. Open `compose.yaml` and change `./music` to the folder with your albums.
+3. In that folder, run `docker compose up -d --build`. The first time takes longer, because Docker fetches Python.
+4. Run `docker compose logs pixeljuke` and copy the setup code.
+5. Open `http://<your server>:8130`, enter the code and choose a password.
 
-To update: `docker compose pull`, then `docker compose up -d`. The image is made for PCs and for 64-bit ARM boards such as the Raspberry Pi.
+It works on PCs and on 64-bit ARM boards such as the Raspberry Pi.
 
-To build it yourself, download all the code, and in `compose.yaml` swap the `image` line for the `build` line.
+**There is no ready image to download, on purpose.** Your own computer builds it from the code you see here, so you do not have to trust a file made by somebody else. The only thing it fetches is the official Python image. If you find a ready Pixeljuke image somewhere, it is not from here.
+
+**To update**, get the new code (keep your own `compose.yaml`), then:
+
+    docker compose build --pull
+    docker compose up -d
+
+Do this now and then without new code too: `--pull` brings the newest Python with its security fixes. Your settings, favourites and uploads stay.
 
 ## Start without Docker
 
-Needs [Python](https://www.python.org/downloads/) 3.12 or newer, no other packages. Download the zip of the latest release and unpack it. On Windows, double-click `start.cmd`. Elsewhere, run `python3 -m pixeljuke`. Then open http://127.0.0.1:8130.
+Needs [Python](https://www.python.org/downloads/) 3.12 or newer, no other packages. Press **Code**, then **Download ZIP** on the page of this repository, and unpack it. On Windows, double-click `start.cmd`. Elsewhere, run `python3 -m pixeljuke`. Then open http://127.0.0.1:8130.
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -193,7 +201,7 @@ The log then shows a new setup code. Without Docker: stop it, run `python -m pix
 - Over plain http, others on the same network could read the password. That is usual at home. Anywhere else use https through a proxy.
 - It is made for a home network. Do not open its port on your router. To reach it from outside, use a VPN.
 - Stations that come through Pixeljuke may not lead to an address inside your network.
-- The program uses no packages from others, so there is only Python itself to keep up to date. With Docker, pull the image now and then.
+- The program uses no packages from others, so there is only Python itself to keep up to date. With Docker, build again with `--pull` now and then.
 - Do not share the data folder: it holds your tokens and keys.
 
 Found a hole? Please report it privately with "Report a vulnerability" on the Security page of this repository, not in an open issue.

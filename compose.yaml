@@ -1,7 +1,7 @@
+name: pixeljuke   # keeps your settings, also when the folder gets another name
 services:
   pixeljuke:
-    image: ghcr.io/djamsite/pixeljuke:latest
-    # build: .   # use this line in place of the one above to build it yourself
+    build: .   # made on your own computer from the code in this folder
     ports:
       - "8130:8130"
     volumes:

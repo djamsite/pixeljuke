@@ -1,0 +1,8 @@
+__pycache__/
+/data/
+/music/*
+!/music/.gitkeep
+/games/
+*.log
+.env
+/designs/

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5b52a3">
+<title>Pixeljuke</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div id="door" hidden></div>
+<div id="app" hidden>
+  <div id="rack">
+    <header class="u" id="top"></header>
+    <section class="u" id="amp" aria-label="Player and controls">
+      <div class="wing" id="left"></div>
+      <div class="mitte">
+        <div class="scr">
+          <div id="screen"><canvas id="vis" role="img" aria-label="Moving picture that follows the music"></canvas><div id="idle"></div><div id="tube" hidden></div><div id="ear" role="group" aria-label="Sound" hidden></div></div>
+          <div id="side" hidden></div>
+          <div class="strip"><div class="vfd">
+            <button id="art" type="button" aria-label="Show it in the album" title="Show it in the album"></button>
+            <div class="names"><b id="song"></b><span id="from"></span></div>
+            <div class="time"><b id="live" hidden></b><b id="at">0:00</b><span id="len"></span></div>
+            <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position">
+          </div>
+          <div class="shown" id="shown"></div></div>
+        </div>
+        <div class="keys">
+          <button id="prev" class="key" aria-label="Previous"></button>
+          <button id="play" class="key big" aria-label="Play"></button>
+          <button id="next" class="key" aria-label="Next"></button>
+          <button id="mix" class="key wide" aria-pressed="false">Shuffle</button>
+          <button id="more" class="key wide" aria-expanded="false" aria-controls="left right">Controls</button>
+          <label id="vol2">Volume <input id="loud" type="range" min="0" max="30" step="1"></label>
+          <div id="sizes" role="group" aria-label="Screen size"><button id="full" class="key wide"></button></div>
+        </div>
+        <button id="edge" type="button"></button>
+        <div id="low"><main id="main" tabindex="-1"></main></div>
+      </div>
+      <div class="wing" id="right"></div>
+    </section>
+  </div>
+  <aside id="slim" aria-label="Player" hidden><button id="splay" class="key" aria-label="Play"></button><div class="names"><b id="ssong"></b><span id="sfrom"></span></div><button id="snext" class="key" aria-label="Next"></button><button id="up" class="btn plain">Player</button></aside>
+  <nav id="nav" aria-label="Main"></nav>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<audio id="audio" preload="metadata"></audio>
+</body>
+</html>

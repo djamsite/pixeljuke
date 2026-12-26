@@ -1,0 +1,24 @@
+services:
+  pixeljuke:
+    image: ghcr.io/djamsite/pixeljuke:latest
+    # build: .   # use this line in place of the one above to build it yourself
+    ports:
+      - "8130:8130"
+    volumes:
+      - ./music:/music:ro   # change ./music to the folder with your albums, big or small: nothing is copied
+      # - ./games:/games:ro   # clips of your games, if you do not use RomM
+      - data:/data
+    # environment:
+    #   PIXELJUKE_UPLOAD_GB: "200"   # room for uploads from the browser, 50 if you leave it out
+    #   PIXELJUKE_ROMM_HTTPS: "https://romm.example"   # when you open the page over https: the https address of your RomM
+    #   PIXELJUKE_HTTPS: "1"   # when you open the page over https
+    #   PIXELJUKE_PROXY: "172.18.0.5"   # address of your own proxy, so a wrong password locks out one visitor and not all
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
+    mem_limit: 512m
+    restart: unless-stopped
+
+volumes:
+  data:

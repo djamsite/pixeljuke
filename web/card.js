@@ -9,7 +9,7 @@ const meter = (name, v, cls) => [h("div", { class: "r" }, h("span", {}, name), h
 export const cards = ({ facts, watch, heart, spine, find, player, cover }) => {
   let el = null, tile = null, next = null, wait, bye, turn = 0, on = localStorage.cards !== "0", touch = false; const cache = new Map();
   const ask = (g) => { if (!cache.has(g.id)) { if (cache.size > 300) cache.clear(); const p = facts(g.id).catch(() => { cache.delete(g.id); return {}; }); cache.set(g.id, p); } return cache.get(g.id); };
-  const shut = (back) => { next = null; clearTimeout(wait); clearTimeout(bye); turn++; if (!el) return; const t = tile; el.querySelectorAll("video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); }); el.remove(); el = tile = null; cover(false); t?.classList.remove("out"); if (back) t?.querySelector("button")?.focus(); };
+  const shut = (back, keep) => { if (!keep) { next = null; clearTimeout(wait); } /* keep: the mouse already rests on another box */ clearTimeout(bye); turn++; if (!el) return; const t = tile; el.querySelectorAll("video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); }); el.remove(); el = tile = null; cover(false); t?.classList.remove("out"); if (back) t?.querySelector("button")?.focus(); };
   const open = async (g, from, t, keys) => {
     if (el && t === tile) return; shut(); const my = ++turn, f = await Promise.race([ask(g), new Promise((r) => setTimeout(r, 1500, {}))]); if (my !== turn || (t && !t.isConnected)) return; tile = t;
     const day = f.date && new Date(f.date + "T00:00:00Z"), old = day && new Date().getFullYear() - day.getUTCFullYear(), play = () => { shut(); watch(g); };
@@ -42,7 +42,7 @@ export const cards = ({ facts, watch, heart, spine, find, player, cover }) => {
       const up = (now) => { const k = Math.max(0, Math.min(1, (now - t0) / 450)); me.querySelectorAll("[data-to]").forEach((b) => (b.textContent = Math.round(b.dataset.to * k))); if (k < 1 && el === me) requestAnimationFrame(up); }; requestAnimationFrame(up);
       el.onpointermove = (e) => { if (e.pointerType === "touch") return; me.style.setProperty("--mx", (((e.clientX - X) / W) * 2 - 1).toFixed(3)); me.style.setProperty("--my", (((e.clientY - Y) / H) * 2 - 1).toFixed(3)); };
     }
-    el.onpointerenter = () => clearTimeout(bye); el.onpointerleave = (e) => { if (e.pointerType !== "touch" && !el?.querySelector(":focus-visible")) bye = setTimeout(shut, 220); }; if (keys) go.focus({ preventScroll: true });
+    el.onpointerenter = () => clearTimeout(bye); el.onpointerleave = (e) => { if (e.pointerType !== "touch" && !el?.querySelector(":focus-visible")) bye = setTimeout(() => shut(false, true), 220); }; if (keys) go.focus({ preventScroll: true });
   };
   const rect = (t) => (t.querySelector(".b3") || t).getBoundingClientRect();
   addEventListener("keydown", (e) => { if (e.key === "Escape" && el) shut(true); }); addEventListener("scroll", (e) => { if (el && e.target !== document && el.contains(e.target)) return; if (el && innerWidth > 760) return shut(); clearTimeout(wait); if (next) wait = setTimeout(next, REST); /* the list stopped under the mouse */ }, { passive: true, capture: true }); addEventListener("pointerdown", (e) => { if (el && !el.contains(e.target)) shut(); });

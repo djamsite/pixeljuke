@@ -4,6 +4,50 @@
 
 A jukebox for your home server: your own albums, free music, radio, and clips of your games.
 
+![The game shelf: a box flies out with its facts, then its clip plays on the big screen](docs/games.gif)
+
+## Why it was built
+
+It began at home as a small page that played clips of a retro game collection one after another, like an arcade machine waiting for a coin. Then music joined, then radio, then favourites and the phone. In the end it was the page that stayed open all evening, but it was made for one house only.
+
+Pixeljuke is the fresh start that anybody can run, built on a few firm ideas:
+
+- **One page for all of it.** Music or radio plays on while a game runs on the screen.
+- **It should feel like a machine.** Sticks, a cross and a big round knob, not one more grid of grey menus.
+- **What is yours stays yours.** It runs on your own computer, only reads your folders, and sends nothing to its makers.
+- **Easy to start, easy to trust.** One container or plain Python, no packages from others, no database.
+- **Bring what you have.** RomM is welcome but not needed, and neither are games.
+
+## A look around
+
+**Seven moving pictures follow the music**
+
+![Sunset, fire, wave, lava, critters, bars and swirl moving with the music](docs/visuals.gif)
+
+**Turn and push the controls, or use the keyboard**
+
+![Pushing the source stick through the pages, turning the volume, changing the picture](docs/controls.gif)
+
+| Your albums | Your games |
+|---|---|
+| ![Music library with covers and the player](docs/music.png) | ![Shelf of game boxes with scores](docs/games.png) |
+| **A clip on the big screen** | **The card of a game** |
+| ![A game clip with its box and facts beside it](docs/bigscreen.png) | ![A box that flew out, with clip, score and text](docs/card.png) |
+| **Top 100: what you have, what you miss** | **Radio** |
+| ![Top 100 with marks on the games you have](docs/top100.png) | ![Kept stations and the search](docs/radio.png) |
+
+**Nine themes**
+
+![All nine themes, one after another](docs/themes.gif)
+
+**On the phone**
+
+![Music, games and the controls on a phone](docs/phone.png)
+
+All albums, games, stations and boxes in these pictures are made up for this page.
+
+## What it does
+
 - **Music**: plays the albums in your music folder. It never changes them.
 - **Free music**: finds albums on the Internet Archive that carry a CC0, CC BY or CC BY-SA licence, and keeps the artist, licence and source with each album.
 - **Radio**: searches the public Radio Browser list, or takes the address of a station you know.

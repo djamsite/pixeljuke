@@ -4,7 +4,7 @@ import ipaddress
 import os
 import pathlib
 
-VERSION = "0.14.0"
+VERSION = "0.14.1"
 AGENT = f"Pixeljuke/{VERSION}"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"

@@ -4,7 +4,9 @@
 
 A jukebox for your home server: your own albums, free music, radio, and clips of your games.
 
-![The game shelf: a box flies out with its facts, then its clip plays on the big screen](docs/games.gif)
+![A tour: the music library, free music, radio, game boxes that fly out with their clips, the big screen and the themes](docs/tour.gif)
+
+[Watch the tour as a video (MP4)](docs/tour.mp4). The games in it are real classics that their owners made free, see [Games in the tour](#games-in-the-tour). The albums, songs and stations are made up.
 
 ## Why it was built
 
@@ -236,6 +238,18 @@ Pixeljuke comes with no music, no games, no clips and no pictures of games. What
 - **Clips and box pictures** belong to their owners. Keep them at home, and think of them when you share screenshots.
 
 Names of consoles and games are trademarks of their owners and only say what a thing is. Pixeljuke is not connected with or approved by any of them, nor by RomM, IGDB, Twitch, YouTube, the Internet Archive or Radio Browser.
+
+### Games in the tour
+
+The clips and boxes in the tour were recorded from these games, which their owners made free (freeware). They come from ScummVM's [free downloads](https://www.scummvm.org/games/):
+
+- Beneath a Steel Sky (1994), Revolution Software
+- Flight of the Amazon Queen (1995), Interactive Binary Illusions
+- Lure of the Temptress (1992), Revolution Software
+- Dreamweb (1994), Creative Reality
+- Drascula: The Vampire Strikes Back (1996), Alcachofa Soft
+
+The games stay the property of their owners. The boxes are made from the games' own title screens and scenes, not from the original box art.
 
 The fonts Saira and Doto come with it under the SIL Open Font License, see `web/fonts/OFL.txt`.
 

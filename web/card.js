@@ -11,7 +11,7 @@ export const cards = ({ facts, watch, heart, spine, find, player, cover }) => {
   const ask = (g) => { if (!cache.has(g.id)) { if (cache.size > 300) cache.clear(); const p = facts(g.id).catch(() => { cache.delete(g.id); return {}; }); cache.set(g.id, p); } return cache.get(g.id); };
   const shut = (back, keep) => { if (!keep) { next = null; clearTimeout(wait); } /* keep: the mouse already rests on another box */ clearTimeout(bye); turn++; if (!el) return; const t = tile; el.querySelectorAll("video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); }); el.remove(); el = tile = null; cover(false); t?.classList.remove("out"); if (back) t?.querySelector("button")?.focus(); };
   const open = async (g, from, t, keys) => {
-    if (el && t === tile) return; shut(); const my = ++turn, f = await Promise.race([ask(g), new Promise((r) => setTimeout(r, 1500, {}))]); if (my !== turn || (t && !t.isConnected)) return; tile = t;
+    if (el && t && t === tile) return; shut(); /* t is the box on the shelf; a card opened from elsewhere has none */ const my = ++turn, f = await Promise.race([ask(g), new Promise((r) => setTimeout(r, 1500, {}))]); if (my !== turn || (t && !t.isConnected)) return; tile = t;
     const day = f.date && new Date(f.date + "T00:00:00Z"), old = day && new Date().getFullYear() - day.getUTCFullYear(), play = () => { shut(); watch(g); };
     const tv = h("div", { class: "tv" }), plain = () => tv.prepend(f.shots?.[0] ? h("img", { src: f.shots[0], alt: "" }) : pic(g.cover, g.name));
     if (g.clip) { const v = h("video", { src: g.clip, loop: true, playsinline: true }); v.muted = true; v.onerror = () => { if (v.isConnected && el) { v.remove(); plain(); } }; tv.append(v); if (!calm) v.play().catch(() => {}); else v.controls = true; } else plain();
@@ -26,7 +26,7 @@ export const cards = ({ facts, watch, heart, spine, find, player, cover }) => {
       (old > 0 || f.votes > 0) && h("div", { class: "sub" }, [old > 0 && `${old} ${old === 1 ? "year" : "years"} old`, f.votes > 0 && `scored by ${f.votes.toLocaleString("en-IE")} ${f.votes === 1 ? "player" : "players"}`].filter(Boolean).join(", ")), f.rank > 0 && f.rank <= 100 && f.of > 4 && h("div", { class: "rk" }, `Number ${f.rank} of your ${f.of.toLocaleString("en-IE")} on this console`)),
     h("div", { class: "sc" }, g.score ? meter("Score", g.score, "") : null, f.critics ? meter("Critics", f.critics, "two") : null)),
     h("div", { class: "mid" }, h("div", { class: "st" }, tv, shots, like.length ? h("div", { class: "sim" }, h("span", {}, "Like this, on your shelf"), like) : null), h("div", {}, about && h("p", { class: "ab st" }, about), h("dl", {}, rows(f).map(([a, b]) => h("div", { class: "st" }, h("dt", {}, a), h("dd", {}, b)))))),
-    h("div", { class: "ft" }, go, out(f.manual, "Manual"), out(g.link, g.id > 0 ? "Open in RomM" : "Look it up on IGDB"), g.id > 0 && heart(g)));
+    h("div", { class: "ft" }, go, g.play ? window.pjPlay?.(g, "btn") : null, out(f.manual, "Manual"), out(g.link, g.id > 0 ? "Open in RomM" : "Look it up on IGDB"), g.id > 0 && heart(g)));
     el = h("div", { id: "pop", role: "dialog", "aria-label": g.name }, bdy, box, h("button", { type: "button", class: "bye", "aria-label": "Close", onclick: () => shut(true) }, "×")); document.getElementById("rack").append(el);
     const small = innerWidth <= 760, W = el.offsetWidth, yt = player()?.getBoundingClientRect(); let low = 46;
     // YouTube wants nothing on top of its player: the card stays below it, or the player rests until the card is gone

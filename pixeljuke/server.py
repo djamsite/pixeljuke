@@ -31,8 +31,17 @@ PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", 
          **{f"/fonts/{n}.woff2": (f"fonts/{n}.woff2", "font/woff2") for n in ("saira-latin-500-normal", "saira-latin-600-normal", "doto-latin-900-normal")},
          "/style.css": ("style.css", "text/css; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml"),
          "/icon-192.png": ("icon-192.png", "image/png"), "/icon-512.png": ("icon-512.png", "image/png"),
-         "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json")}
+         "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+         "/consoles/credits.md": ("consoles/CREDITS.md", "text/plain; charset=utf-8"),
+         # Photos of the consoles, beside the game on the big screen
+         **{f"/consoles/{p.name}": (f"consoles/{p.name}", "image/webp") for p in sorted((config.WEB / "consoles").glob("*.webp"))}}
 COOKIE = "pixeljuke"
+
+
+def _years(q):
+    """from and to, two years such as 1985 and 1994, or None for any year."""
+    a, b = (int(q[k]) if re.fullmatch(r"\d{4}", q.get(k, "")) else None for k in ("from", "to"))
+    return (a or 1900, b or 2999) if a or b else None
 
 
 class App:
@@ -69,7 +78,7 @@ class App:
         if path == "/api/music/songs":
             return self.dressed(self.library.songs(self.favs("songs")[::-1]))
         if path == "/api/music/random":
-            return self.dressed(self.library.random())
+            return self.dressed(self.library.random(years=_years(q)))
         if path == "/api/favs":
             self.favsync.fresh()
             return {k: self.favs(k) for k in ("albums", "songs", "games")}
@@ -93,7 +102,7 @@ class App:
             first = int(q["first"]) if re.fullmatch(r"-?\d{1,12}", q.get("first", "")) else None
             if q.get("only") in ("top", "missed"):
                 return self.igdb.pick(q["only"], q.get("platform", ""), q.get("source", ""), first)
-            return self.romm.pick(q.get("platform", ""), q.get("source", ""), only=set(self.favs("games")) if q.get("only") == "fav" else None, first=first, every=self.walk.on)
+            return self.romm.pick(q.get("platform", ""), q.get("source", ""), only=set(self.favs("games")) if q.get("only") == "fav" else None, first=first, every=self.walk.on, years=_years(q))
         if m := re.fullmatch(r"/api/games/(\d{1,12})", path):
             return self.romm.facts(int(m[1]))
         if m := re.fullmatch(r"/api/games/(\d{1,12})/walk", path):

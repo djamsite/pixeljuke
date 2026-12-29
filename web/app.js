@@ -1,7 +1,7 @@
 import { chosen, dropped, panel } from "/bulk.js";
 import { cards } from "/card.js";
 import { cards as themeCards, controls } from "/console.js";
-import { HEART, HOLLOW, STAR, calm, clock, h, icon, logo, many, mb, pic, svg, pattern } from "/ui.js";
+import { HEART, HOLLOW, STAR, calm, clock, h, icon, logo, many, mb, pic, raw, svg, pattern } from "/ui.js";
 import { MODES, Sound, show as visuals } from "/visuals.js";
 const $ = (id) => document.getElementById(id);
 let named = ""; let toastT; const toast = (t) => { $("toast").textContent = t; $("toast").classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => $("toast").classList.remove("on"), 5000); };
@@ -80,7 +80,9 @@ const start = (list, i) => { tries = 0; queue = list; load(i); if (list[i]?.albu
 const art = (id, a) => (a.cover ? `/media/c${id}?${a.cover}` : a.art); // the end changes when the picture does
 const songOf = (t) => ({ key: t.id, src: "/media/" + t.id, title: t.title, from: t.from, cover: art(t.album, t), seed: t.album, sample: t.from.split(" - ").pop(), album: t.album });
 const songsOf = (a) => a.tracks.map((t) => ({ key: t.id, src: "/media/" + t.id, title: t.title, from: [t.by || a.by, a.name].filter(Boolean).join(" - "), by: t.by, disc: t.disc, cover: art(a.id, a), seed: a.id, sample: a.name, album: a.id }));
-const lucky = async () => { const list = (await api("music/random")).map(songOf); if (!list.length) throw Error("There is no music yet. Get some on the Free music page."); if (list.length > 1 && list[0].key === cur()?.key) list.push(list.shift()); list.endless = true; start(list, 0); };
+// While a game plays, the music can come from its years: songs of the 80s with a game of the 80s
+const era = () => { const y = tv.game?.year; if (!y || localStorage.era === "0") return ""; const d = Math.floor(y / 10) * 10; return "?" + new URLSearchParams({ from: d, to: d + 9 }); };
+const lucky = async () => { let list = era() ? (await api("music/random" + era())).map(songOf) : []; if (!list.length) list = (await api("music/random")).map(songOf); if (!list.length) throw Error("There is no music yet. Get some on the Free music page."); if (list.length > 1 && list[0].key === cur()?.key) list.push(list.shift()); list.endless = true; start(list, 0); };
 const step = (n) => { if (cur()?.live || !queue.length) return; if (mix && n > 0 && queue.length > 1) { let r; do r = Math.floor(Math.random() * queue.length); while (r === at); return load(r); } if (at + n < 0) return void (audio.currentTime = 0); if (at + n < queue.length) load(at + n); else if (queue.endless) guard(lucky)(); else { wanted = false; paint(); } };
 const toggle = () => { if (!cur()) return; if (audio.paused && !joining) { if (cur().live) return load(at); wanted = true; quietVideo(); audio.play().catch(() => {}); } else { wanted = false; clearTimeout(retryT); audio.pause(); join(false); if (cur().live) { audio.removeAttribute("src"); audio.load(); } } };
 const mark = () => {
@@ -124,11 +126,11 @@ const tube = $("tube"), tv = {
   async start({ first = "", kind = "" } = {}) {
     const my = ++this.turn; if (!this.on) { this.muted = localStorage.vmute === "1" || busy(); await learn(); if (my !== this.turn) return; }
     if (onlyLists() && kind !== "missed") kind = "top"; this.kind = kind; const P = kind ? kind + "Platform" : "platform";
-    const list = await api("videos?" + new URLSearchParams({ platform: gameAt[P], source: from2(), only: kind, first })); if (my !== this.turn) return;
-    if (!list.length) return toast(kind === "fav" ? "No favourite with a video here yet." : "No video here. Pick another console or source."); this.list = list; this.n = -1; this.on = true; this.ask = this.muted && busy(); this.move(1); picture();
+    const [yf, yt] = (localStorage.years || "").split("-"), list = await api("videos?" + new URLSearchParams({ platform: gameAt[P], source: from2(), only: kind, first, ...(yf && kind !== "top" && kind !== "missed" && { from: yf, to: yt }) })); if (my !== this.turn) return;
+    if (!list.length) return toast(kind === "fav" ? "No favourite with a video here yet." : localStorage.years ? "No video from those years here. Pick other years." : "No video here. Pick another console or source."); this.list = list; this.n = -1; this.on = true; this.ask = this.muted && busy(); this.move(1); picture();
   },
   move(d) {
-    if (!this.on) return; if (this.n + d >= this.list.length) return void guard(() => this.start({ kind: this.kind }))(); this.n = Math.max(0, this.n + d); const g = this.game; if (!this.muted) hushMusic(); shown();
+    if (!this.on) return; if (this.n + d >= this.list.length) return void guard(() => this.start({ kind: this.kind }))(); this.n = Math.max(0, this.n + d); const g = this.game; if (g?.id) localStorage.lastGame = g.id; upNext(null); if (!this.muted) hushMusic(); shown();
     this.last = this.play(g);
   },
   // From YouTube: somebody playing the game. If there is none, the trailer, and else the clip.
@@ -147,10 +149,10 @@ const tube = $("tube"), tv = {
     this.put(trailer({ name: g.name, tube: id, walk }, this.muted, { sound: (x) => this.mute(x), ended: () => this.move(1), playing: () => { this.misses = 0; this.runs(true); this.loud(); }, resting: () => this.runs(false), gone }));
   },
   clip(url) {
-    const v = h("video", { src: url, controls: true, controlslist: "nofullscreen", playsinline: true }); v.muted = this.muted; v.volume = loudness(); v.onvolumechange = () => { if (v.isConnected) this.mute(v.muted); }; v.onended = () => this.move(1); v.onloadedmetadata = v.onresize = () => { fill2(); if (v.isConnected) from(); }; v.onplaying = () => { this.misses = 0; this.runs(true); if (this.ask) { this.ask = false; askEar(4000, true); } }; v.onpause = () => v.isConnected && this.runs(false);
+    const v = h("video", { src: url, controls: true, controlslist: "nofullscreen", playsinline: true }); v.muted = this.muted; v.volume = loudness(); v.onvolumechange = () => { if (v.isConnected) this.mute(v.muted); }; v.onended = () => this.move(1); v.ontimeupdate = () => upNext(v); v.onloadedmetadata = v.onresize = () => { fill2(); if (v.isConnected) from(); }; v.onplaying = () => { this.misses = 0; this.runs(true); if (this.ask) { this.ask = false; askEar(4000, true); } }; v.onpause = () => v.isConnected && this.runs(false);
     v.onerror = () => { if (!v.isConnected) return; if (this.misses++ < 5) this.move(1); else this.put(h("p", {}, about.mode === "folder" ? "This browser cannot play these clips. MP4 with H.264 works everywhere." : "RomM does not send its videos. Can this device open RomM?")); }; this.put(v); v.play().catch((e) => { if (e.name === "NotAllowedError") { v.muted = true; v.play().catch(() => {}); } });
   },
-  put(x) { this.covered = this.waits = false; tube.classList.remove("covered"); const old = tube.querySelector("video"); tube.replaceChildren(x); old?.pause(); tube.hidden = false; $("vis").hidden = true; from(); paint(); stir(); },
+  put(x) { upNext(null); this.covered = this.waits = false; tube.classList.remove("covered"); const old = tube.querySelector("video"); tube.replaceChildren(x); old?.pause(); tube.hidden = false; $("vis").hidden = true; from(); paint(); stir(); },
   runs(x) { this.running = x; paint(); }, loud() { const p = this.player; if (p?.volume instanceof Function) p.volume(loudness()); else if (p) p.volume = loudness(); },
   // Music that already plays goes on, and the video joins in without sound
   mute(x) { if (x === this.muted) return; this.muted = x; const p = this.player; if (p?.mute) p.mute(x); else if (p) p.muted = x; if (this.on) { if (!x) hushMusic(); else if (yielded) { yielded = false; if (audio.paused && !joining) toggle(); } } paint(); },
@@ -167,12 +169,22 @@ const tube = $("tube"), tv = {
   },
 };
 document.addEventListener("visibilitychange", () => { tv.rest(document.hidden); });
+// In the last five seconds of a clip: which game comes next. Skip takes that one out.
+const upNext = (v) => {
+  const u = $("upnext"), g = v && tv.on ? tv.list[tv.n + 1] : null, left = v ? v.duration - v.currentTime : 99;
+  if (!g || !(left <= 5.5) || v.paused) { u.hidden = true; return; }
+  if (u.hidden || u.dataset.id !== String(g.id)) {
+    u.dataset.id = g.id; u.replaceChildren(h("i", { class: "mini" }, pic(g.small || g.cover, g.name)), h("div", {}, h("small", {}, "Up next"), h("b", {}, g.name), h("small", {}, [g.platform, g.year].filter(Boolean).join(", "))),
+      h("button", { type: "button", class: "btn plain", onclick: () => { tv.list.splice(tv.n + 1, 1); u.hidden = true; upNext(v); } }, "Skip"));
+  }
+  u.hidden = false;
+};
 const NAMES = [["game", "Game"], ["mix", "Mix"], ...MODES]; let mode = MODES.some(([k]) => k === localStorage.visual) ? localStorage.visual : "mix", mixNow = "swirl", mixT = 0;
 const big = visuals($("vis"), sound, { mode: () => { if (mode !== "mix") return mode; if (performance.now() - mixT > 25000) { mixT = performance.now(); const rest = MODES.filter(([k]) => k !== mixNow); mixNow = rest[Math.floor(Math.random() * rest.length)][0]; } return mixNow; } });
 const wake = () => { if (!calm) big.wake(); }; for (const ev of ["playing", "pause", "emptied"]) audio.addEventListener(ev, wake); addEventListener("resize", () => big.wake()); document.addEventListener("visibilitychange", wake);
 const picture = () => { dials.picture(NAMES, tv.on ? 0 : NAMES.findIndex(([k]) => k === mode)); shown(); };
 const turnPicture = (d) => pictureAt(((tv.on ? 0 : NAMES.findIndex(([k]) => k === mode)) + d + NAMES.length) % NAMES.length);
-const pictureAt = (i) => { const k = NAMES[i][0]; if (k === "game" && tv.on) return; if (k === "game") return guard(() => tv.start({ kind: page() === "games" ? kindNow : "" }))(); mode = localStorage.visual = k; mixT = 0; tv.on ? tv.close() : picture(); big.wake(); };
+const pictureAt = (i) => { const k = NAMES[i][0]; if (k === "game" && tv.on) return; if (k === "game") return guard(() => tv.start({ kind: page() === "games" ? kindNow : "", first: localStorage.lastGame || "" }))(); mode = localStorage.visual = k; mixT = 0; tv.on ? tv.close() : picture(); big.wake(); };
 const turnVisual = () => { const i = MODES.findIndex(([k]) => k === (mode === "mix" ? mixNow : mode)); mode = localStorage.visual = MODES[(i + 1) % MODES.length][0]; picture(); big.wake(); }; $("vis").onclick = turnVisual;
 // On a wide window nothing scrolls but the list. Either the list is open under a small screen, or the screen has all the room.
 let listAt = 0; const roomy = matchMedia("(min-width:1100px)"), grow = (x) => {
@@ -193,12 +205,24 @@ const size = (n) => { $("app").dataset.size = localStorage.size = n; $("sizes").
 $("sizes").prepend(...["Normal", "Wide", "Widest"].map((t, i) => h("button", { type: "button", "aria-label": t + " screen", title: t + " screen", onclick: () => { fromList = false; if (whole) leave(); size(i); grow(true); } }, svg("0 0 24 24", ["M8 8h8v8H8z", "M5 6h14v12H5z", "M2 4h20v16H2z"][i], "i")))); size([1, 2].find((n) => String(n) === localStorage.size) || 0);
 // In the bigger sizes a clip fills the screen: partly stretched, partly cut off at two edges.
 // An upright arcade picture would lose too much, so that one stays whole.
+// With the game info folded away the screen is wider than a clip can fill. Then the clip keeps the widest size
+// it can fill, never smaller than with the info open, and a soft glow of the clip fills the sides.
+let barred = false;
 const fill2 = () => {
-  const v = tube.querySelector("video"); if (!v?.videoWidth) return; const wide = tube.clientWidth / tube.clientHeight / (v.videoWidth / v.videoHeight), alone = document.fullscreenElement === v, off = Math.max(wide, 1 / wide);
-  const on = !alone && (whole || (roomy.matches && $("app").matches('.big:not([data-size="0"])'))) && off < 1.7, cut = Math.max(0, (1 - Math.max(1.15, off ** 0.65) / off) * 50).toFixed(2) + "%", crop = CSS.supports("object-view-box", "inset(1%)");
+  const v = tube.querySelector("video"); if (!v?.videoWidth) return void (barred = false); const ratio = v.videoWidth / v.videoHeight, alone = document.fullscreenElement === v, H = tube.clientHeight;
+  const may = !alone && (whole || (roomy.matches && $("app").matches('.big:not([data-size="0"])'))), capped = may && !whole && ratio >= 1 && $("side").classList.contains("tucked") && tube.clientWidth / H / ratio >= 1.7;
+  const W = capped ? Math.floor(H * ratio * 1.69) : tube.clientWidth; v.style.width = capped ? W + "px" : "";
+  const wide = W / H / ratio, off = Math.max(wide, 1 / wide);
+  const on = may && off < 1.7;
+  barred = (on ? W : Math.min(W, H * ratio)) < tube.clientWidth * 0.96; const cut = Math.max(0, (1 - Math.max(1.15, off ** 0.65) / off) * 50).toFixed(2) + "%", crop = CSS.supports("object-view-box", "inset(1%)");
   v.style.objectFit = !on ? "contain" : crop || off <= 1.15 ? "fill" : "cover"; v.style.objectViewBox = on && crop ? `inset(${wide > 1 ? cut + " 0" : "0 " + cut})` : "none";
 };
 new ResizeObserver(fill2).observe(tube);
+const glow = $("glow"), glowPen = glow.getContext("2d");
+setInterval(() => {
+  const v = tube.hidden ? null : tube.querySelector("video"), show = !!v && barred && !document.hidden && localStorage.glow !== "0"; glow.hidden = !show;
+  if (show && !v.paused && v.readyState >= 2) try { glowPen.drawImage(v, 0, 0, glow.width, glow.height); } catch {}
+}, 200);
 // Full screen is the whole player: the picture, and under it a slim bar with all keys. Nothing lies on the picture.
 let whole = false, fromList = false; const root = document.documentElement;
 const whole_ = (x) => {
@@ -229,13 +253,159 @@ const full = () => { if (whole || document.fullscreenElement) return void leave(
 document.addEventListener("fullscreenchange", () => { const e = document.fullscreenElement; if (whole && e !== root) leave(); else fill2(); });
 $("full").append(icon("full")); $("full").title = "Full screen"; $("full").setAttribute("aria-label", "Full screen");
 // The box of the game beside the big screen, never on top of it
+// A photo of the console beside the button, when there is one for it. The names are as RomM and IGDB give them.
+const CONSOLES = new Set(["game-boy", "game-boy-color", "game-boy-advance", "super-famicom", "super-nintendo-entertainment-system", "nintendo-entertainment-system", "nintendo-64", "playstation", "playstation-2", "playstation-portable", "sega-mega-drive-genesis", "sega-cd", "sega-game-gear", "sega-saturn", "dreamcast", "neo-geo-aes", "neo-geo-cd", "neo-geo-pocket", "nintendo-3ds", "nintendo-ds", "nintendo-gamecube", "wii", "wii-u", "nintendo-switch"]);
+const ALSO = { "snes": "super-nintendo-entertainment-system", "super-nes": "super-nintendo-entertainment-system", "nes": "nintendo-entertainment-system", "famicom": "nintendo-entertainment-system", "family-computer": "nintendo-entertainment-system", "n64": "nintendo-64", "ps1": "playstation", "psx": "playstation", "ps2": "playstation-2", "psp": "playstation-portable", "sega-mega-drive": "sega-mega-drive-genesis", "sega-genesis": "sega-mega-drive-genesis", "mega-drive": "sega-mega-drive-genesis", "genesis": "sega-mega-drive-genesis", "sega-mega-cd": "sega-cd", "mega-cd": "sega-cd", "game-gear": "sega-game-gear", "sega-dreamcast": "dreamcast", "neo-geo-pocket-color": "neo-geo-pocket", "neo-geo-aes-home": "neo-geo-aes", "gamecube": "nintendo-gamecube", "switch": "nintendo-switch", "3ds": "nintendo-3ds", "new-nintendo-3ds": "nintendo-3ds", "ds": "nintendo-ds", "gameboy": "game-boy", "gbc": "game-boy-color", "gba": "game-boy-advance", "saturn": "sega-saturn" };
+// Arcade games get a cabinet, in one of six colours: the same game always the same one
+const CABINETS = ["white", "red", "blue", "black", "yellow", "purple"], ARCADE = new Set(["mame", "naomi", "arcade", "neo-geo-mvs", "fbneo", "fba", "cps1", "cps2", "cps3", "atomiswave"]);
+const photo = (name, id, link) => {
+  const k = String(name || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), s = CONSOLES.has(k) ? k : ALSO[k];
+  if (s) return "/consoles/" + s + ".webp";
+  // MAME: RomM's own cabinet picture, straight from RomM
+  if (k === "mame" && id > 0 && /^https?:\/\//.test(link || "")) return new URL(link).origin + "/assets/platforms/mame.svg";
+  return ARCADE.has(k) ? "/consoles/arcade-" + CABINETS[Math.abs(Number(id) || 0) % CABINETS.length] + ".webp" : "";
+};
+// Play opens the game in RomM's own player in a new tab: the video and music here stop first
+const playLink = (g, cls = "btn") => g.play && h("a", { class: cls + " playit", href: g.play, target: "_blank", rel: "noopener noreferrer", title: "Play it in RomM, in a new tab", onclick: () => { if (tv.running) tv.toggle(); hushMusic(); } }, icon("play"), "Play");
+const goRow = (g) => {
+  const open = g.link && h("a", { class: "btn plain", href: g.link, target: "_blank", rel: "noopener noreferrer" }, g.id > 0 ? (g.play ? "RomM" : "Open in RomM") : "Open in IGDB"), src = photo(g.platform, g.id, g.link);
+  const link = g.play ? h("div", { class: "two" }, playLink(g), open) : open;
+  if (!src) return link || "";
+  const img = h("img", { src, alt: "", decoding: "async" }), card = h("div", { class: "con", title: g.platform }, img, h("small", {}, g.platform));
+  img.onerror = () => card.remove();
+  return h("div", { class: "go" }, h("div", { class: "pair" + (link ? "" : " solo") }, link || "", card));
+};
+// The panel folds away after 30 seconds so the video gets the room. A click on its edge brings it back for another 30.
+// Not while the mouse is on it or a list in it is open: then it waits until that is over.
+// How long is chosen in Settings, on each device: 15, 30 or 60 seconds, or never. A ring round the fold key shows the time left.
+// i or B on a controller: the game info open or folded. In full screen, the tag with the name.
+const panelKey = () => { if (whole || !$("app").classList.contains("big")) return tv.game && tag(tv.game); if ($("side").hidden) return; $("side").classList.contains("tucked") ? untuck() : tuckNow(); };
+// ? or Select: every key on one card
+const KEYS = [["\u2190 \u2192", "Previous or next game, or picture"], ["i", "Show or hide the game info"], ["m", "Sound of the video on or off"], ["f", "Full screen"], ["w", "Wider screen"], ["l", "Big screen on or off"], ["Esc", "Leave full screen, close a card"], ["?", "This card"]];
+window.pjPlay = playLink;
+const PADKEYS = [["A", "Play or pause"], ["B", "Show or hide the game info"], ["D-pad \u2190 \u2192", "Previous or next"], ["D-pad \u2191 \u2193", "Louder or softer"], ["Start", "Full screen"], ["Select", "This card"]];
+const help = () => {
+  if (document.getElementById("keys")) return document.getElementById("keys").remove();
+  const list = (t, rows) => [h("h3", {}, t), h("dl", {}, rows.map(([k, v]) => h("div", {}, h("dt", {}, h("kbd", {}, k)), h("dd", {}, v))))];
+  const el = h("div", { id: "keys", role: "dialog", "aria-label": "Keys", onclick: (e) => e.target === el && el.remove() }, h("div", { class: "in" }, h("h2", {}, "Keys"), ...list("Keyboard", KEYS), ...list("Game controller", PADKEYS), h("button", { type: "button", class: "btn", onclick: () => el.remove() }, "Close")));
+  document.body.append(el); el.querySelector("button").focus();
+};
+addEventListener("keydown", (e) => { if (e.key === "Escape" && document.getElementById("keys")) { document.getElementById("keys").remove(); e.stopPropagation(); } }, true);
+// Sleep timer: everything stops after so long. Only this page, it ends with a reload.
+let sleepT = 0, sleepAt = 0;
+const sleep = (min) => {
+  clearTimeout(sleepT); sleepAt = min ? Date.now() + min * 60000 : 0; if (!min) return;
+  sleepT = setTimeout(() => { sleepAt = 0; if (!audio.paused) toggle(); if (tv.running) tv.toggle(); toast("Sleep timer: everything stopped. Good night."); paint(); }, min * 60000);
+};
+// A game controller: buttons as in the standard layout. Polled only while one is there.
+let padRun = 0, padWas = [];
+const vol = (d) => { level = Math.max(0, Math.min(30, level + d)); silent = false; localStorage.level = level; louder(); };
+const PAD = { 0: () => press(), 1: () => panelKey(), 8: () => help(), 9: () => full(), 12: () => vol(2), 13: () => vol(-2), 14: () => $("prev").click(), 15: () => $("next").click() };
+const padLoop = () => {
+  const pad = [...(navigator.getGamepads?.() || [])].find(Boolean); if (!pad) { padRun = 0; padWas = []; return; }
+  padRun = requestAnimationFrame(padLoop); const now = pad.buttons.map((b) => b.pressed);
+  now.forEach((x, i) => { if (x && !padWas[i] && !$("app").hidden) { if (whole) stir(); if (i !== 8) document.getElementById("keys")?.remove(); PAD[i]?.(); } }); padWas = now;
+};
+addEventListener("gamepadconnected", () => { if (!padRun) { toast("Controller ready. Press Select to see its buttons."); padLoop(); } });
+// TV mode: bigger type and a clear ring round what has focus, for a screen across the room
+const tvMode = () => document.documentElement.classList.toggle("tvmode", localStorage.tvmode === "1"); tvMode();
+// Top 100 and missed games: one console or all. The consoles are the ones chosen for the lists from IGDB.
+const listConsoles = {};
+const listConsole = (kind) => {
+  const P = kind + "Platform", x = h("select", { "aria-label": "Which console" }), put = (names) => { x.replaceChildren(h("option", { value: "" }, kind === "top" ? "Top 100 of all consoles" : "All consoles"), ...names.map((n) => h("option", { value: n }, kind === "top" ? "Top 100 on " + n : n))); x.value = names.includes(gameAt[P]) ? gameAt[P] : ""; };
+  put(listConsoles[kind] || []); if (!listConsoles[kind]) api("games?" + new URLSearchParams({ only: kind, page: 1 })).then((d) => { listConsoles[kind] = Object.keys(d.platforms || {}); if (x.isConnected) put(listConsoles[kind]); }).catch(() => {});
+  x.onchange = guard(async () => { gameAt[P] = x.value; await tv.start({ kind }); }); return x;
+};
+const YEARS = [["", "Any year"], ["1970-1984", "Before 1985"], ["1985-1989", "1985 to 1989"], ["1990-1994", "1990 to 1994"], ["1995-1999", "1995 to 1999"], ["2000-2009", "2000 to 2009"], ["2010-2099", "2010 and later"]];
+const FOLDS = [["15", "15 seconds"], ["30", "30 seconds"], ["60", "1 minute"], ["never", "Never"]], foldMs = () => (localStorage.fold === "never" ? 0 : (Number(localStorage.fold) || 30) * 1000);
+let tuckAt = 0, tuckFor = null, ringAt = 0, ringMs = 0, inside = false;
+const ring = () => { const c = $("side").querySelector(".fold circle"); if (c) c.style.animation = ringMs ? `fold-ring ${ringMs}ms linear ${Date.now() - ringAt > 0 ? -(Date.now() - ringAt) : 0}ms forwards` : "none"; };
+const tuckLater = (ms = foldMs()) => {
+  clearTimeout(tuckAt); ringMs = 0;
+  if (ms && !inside) { ringAt = Date.now(); ringMs = ms; tuckAt = setTimeout(() => (document.activeElement?.closest?.("#side select") ? tuckLater(4000) : $("side").classList.add("tucked")), ms); }
+  ring();
+};
+const untuck = () => { $("side").classList.remove("tucked"); tuckLater(); };
+const tuckNow = () => { clearTimeout(tuckAt); ringMs = 0; $("side").classList.add("tucked"); };
+$("side").addEventListener("pointerenter", (e) => { if (e.pointerType !== "mouse") return; inside = true; clearTimeout(tuckAt); ringMs = 0; ring(); });
+$("side").addEventListener("pointerleave", (e) => { if (e.pointerType !== "mouse") return; inside = false; if (!$("side").hidden && !$("side").classList.contains("tucked")) tuckLater(); });
+// On a phone and in full screen there is no room for the panel: a short tag on the picture names the game. A tap brings it back.
+let tagAt = 0;
+const tag = (g, fresh) => {
+  const t = $("tag"); clearTimeout(tagAt); if (!g || ($("app").classList.contains("big") && !whole)) return void (t.hidden = true);
+  if (fresh || t.hidden || t.dataset.id !== String(g.id)) { const src = photo(g.platform, g.id, g.link); t.dataset.id = g.id; t.replaceChildren(src ? h("img", { src, alt: "", decoding: "async", onerror: (e) => e.target.remove() }) : "", h("div", {}, h("b", {}, g.name), h("small", {}, [g.platform, g.year].filter(Boolean).join(", ")))); }
+  t.hidden = false; t.classList.remove("gone"); tagAt = setTimeout(() => { t.classList.add("gone"); tagAt = setTimeout(() => (t.hidden = true), 450); }, 5000);
+};
+$("screen").addEventListener("pointerdown", () => tv.game && tag(tv.game), true);
+// Pictures of the game from RomM, small under the lists. A click shows one big.
+const shotsOf = new Map();
+const shotsRow = (g) => {
+  const row = h("div", { class: "shots2" }); if (!(g.id > 0) || about.mode !== "romm") return row;
+  const fill = (list) => { row.replaceChildren(...(list || []).slice(0, 4).map((u, i) => h("button", { type: "button", "aria-label": `Picture ${i + 1} of ${g.name}`, onclick: () => bigShot(list, i) }, h("img", { src: u, alt: "", loading: "lazy", onerror: (e) => e.target.parentElement.remove() })))); };
+  if (shotsOf.has(g.id)) fill(shotsOf.get(g.id));
+  else { shotsOf.set(g.id, null); api("games/" + g.id).then((f) => { shotsOf.set(g.id, f?.shots || []); if (tv.game?.id === g.id) fill(f?.shots); }).catch(() => shotsOf.delete(g.id)); }
+  return row;
+};
+const bigShot = (list, i) => {
+  document.getElementById("shot")?.remove(); tv.cover(true);
+  const img = h("img", { src: list[i], alt: "" }), go = (d) => { i = (i + d + list.length) % list.length; img.src = list[i]; };
+  const bye = () => { el.remove(); tv.cover(false); removeEventListener("keydown", keys, true); }, keys = (e) => { if (e.key === "Escape") bye(); else if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else return; e.preventDefault(); e.stopPropagation(); };
+  const el = h("div", { id: "shot", role: "dialog", "aria-label": "Picture of the game", onclick: (e) => e.target === el && bye() }, img, list.length > 1 ? h("button", { type: "button", class: "prev", "aria-label": "Previous picture", onclick: () => go(-1) }, "\u2039") : "", list.length > 1 ? h("button", { type: "button", class: "next", "aria-label": "Next picture", onclick: () => go(1) }, "\u203a") : "", h("button", { type: "button", class: "x", "aria-label": "Close", onclick: () => bye() }, "\u00d7"));
+  document.body.append(el); addEventListener("keydown", keys, true); el.querySelector(".x").focus();
+};
+// The cover in the panel pops out as a 3D box over the video, and turns round to show its back. No second video.
+const boxPop = (g, from) => {
+  if (document.getElementById("boxpop")) return;
+  const r = from.getBoundingClientRect(), src = g.cover || g.small;
+  const front = h("div", { class: "face front" }, src ? h("img", { src, alt: "" }) : pattern(g.name));
+  const facts = h("dl", {}), shots = h("div", { class: "bshots" }), about = h("p", {}, g.about || "");
+  const back = h("div", { class: "face back" }, h("h3", {}, g.name), h("div", { class: "bsub" }, [g.platform, g.year].filter(Boolean).join(" \u00b7 ")), about, shots, facts,
+    h("div", { class: "bbar" }, playLink(g) || "", g.link ? h("a", { class: "btn plain", href: g.link, target: "_blank", rel: "noopener noreferrer" }, g.id > 0 ? "Open in RomM" : "Open in IGDB") : ""));
+  const cube = h("div", { class: "cube" }, front, back), fly = h("div", { class: "fly" }, cube);
+  const turn = h("button", { type: "button", class: "btn turnit", onclick: () => { const b = el.classList.toggle("back"); turn.textContent = b ? "Turn to the front" : "Turn round"; } }, "Turn round");
+  const el = h("div", { id: "boxpop", role: "dialog", "aria-label": g.name, onclick: (e) => e.target === el && bye() }, fly, turn, h("button", { type: "button", class: "x", "aria-label": "Close", onclick: () => bye() }, "\u00d7"));
+  fly.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
+  const bye = () => { el.classList.remove("on", "back"); fly.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`; setTimeout(() => el.remove(), 450); document.body.classList.remove("boxing"); tv.cover(false); removeEventListener("keydown", keys, true); };
+  const keys = (e) => { if (e.key === "Escape") bye(); else return; e.preventDefault(); e.stopPropagation(); };
+  document.body.append(el); document.body.classList.add("boxing"); tv.cover(true); addEventListener("keydown", keys, true);
+  const H = Math.min(innerHeight * 0.72, 620), W = Math.min(H * 0.75, innerWidth * 0.8);
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add("on"); fly.style.cssText = `left:${(innerWidth - W) / 2}px;top:${(innerHeight - H) / 2 - 20}px;width:${W}px;height:${H}px`; turn.focus(); }));
+  const put = (f) => {
+    if (f.about) about.textContent = f.about;
+    (f.shots || []).slice(0, 4).forEach((u) => { const i = h("img", { src: u, alt: "", loading: "lazy" }); i.onerror = () => i.remove(); shots.append(i); });
+    const rows = [["Made by", (f.dev || []).join(", ")], ["Kind", (f.kind || g.genres || []).join(", ")], ["Players", f.players || g.players], ["Age", (f.age || []).join(", ")], ["Score", g.score > 0 ? g.score + " of 100" : ""]].filter(([, v]) => v);
+    facts.replaceChildren(...rows.flatMap(([a, b]) => [h("dt", {}, a), h("dd", {}, b)]));
+  };
+  put({}); if (g.id > 0) api("games/" + g.id).then((f) => f && put(f)).catch(() => {});
+};
+// The story of the game takes the room that is left, so the panel never scrolls. "More" shows all of it.
+let moreFor = null, storyEye = null;
+const story = (g) => {
+  if (!g.about) return [];
+  const p = h("p", { class: "story" + (moreFor === g.id ? " all" : "") }, g.about), more = h("button", { type: "button", class: "more", hidden: true, onclick: () => { moreFor = moreFor === g.id ? null : g.id; p.classList.toggle("all", moreFor === g.id); more.textContent = moreFor === g.id ? "Less" : "More"; if (moreFor !== g.id) $("side").scrollTop = 0; } }, moreFor === g.id ? "Less" : "More");
+  storyEye?.disconnect(); storyEye = new ResizeObserver(() => { more.hidden = !p.classList.contains("all") && p.scrollHeight <= p.clientHeight + 2; }); storyEye.observe(p);
+  return [p, more];
+};
+// The cover as wide as the panel, the name on a dark fade at its foot
+const hero = (g, who) => {
+  const art = h("div", { class: "art" }), src = g.cover || g.small;
+  const plain = () => art.replaceChildren(pattern(g.name));
+  if (src) { const i = h("img", { src, alt: "", decoding: "async" }); i.onerror = plain; art.append(i); } else plain();
+  const box = h("div", { class: "hero", title: "Open the box", role: "button", tabindex: 0, "aria-label": "Open the box of " + g.name }, art, who);
+  let wait = 0; box.onclick = () => { clearTimeout(wait); boxPop(g, box); };
+  box.onpointerenter = (e) => { if (e.pointerType !== "mouse") return; clearTimeout(wait); wait = setTimeout(() => box.isConnected && !$("side").classList.contains("tucked") && boxPop(g, box), 700); };
+  box.onpointerleave = () => clearTimeout(wait); box.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); boxPop(g, box); } };
+  return box;
+};
 const side = (g) => {
-  $("side").hidden = !g; if (!g) return $("side").replaceChildren(); $("side").scrollTop = 0;
+  $("side").hidden = !g; if (!g) { tag(null); clearTimeout(tuckAt); tuckFor = null; $("side").classList.remove("tucked"); return $("side").replaceChildren(); }
+  if (g.id !== tuckFor) { tuckFor = g.id; $("side").scrollTop = 0; untuck(); tag(g, true); }
   const facts = [g.platform, g.year, ...g.genres, g.players && g.players + (g.players === "1" ? " player" : " players"), g.score > 0 && `Score ${g.score}`, g.rank && `Number ${g.rank}`, g.have === false && !onlyLists() && (g.where ? "You have it for " + g.where : "Not in your collection")].filter(Boolean);
   const choice = (label, list, now, set) => { const x = h("select", { "aria-label": label }, list.map(([k, t]) => h("option", { value: k }, t))); x.value = now; x.onchange = guard(() => set(x.value)); return x; };
   const lists = shelves().filter(([k]) => about.igdb !== "off" || k === "" || k === "fav" || k === tv.kind).map(([k, , t]) => [k, t]);
-  $("side").replaceChildren(box(g, true), h("h2", {}, g.name), stars(g.score) || "", h("ul", {}, facts.map((x) => h("li", {}, x)), h("li", { class: "how" })), g.link ? h("a", { class: "btn plain", href: g.link, target: "_blank", rel: "noopener noreferrer" }, g.id > 0 ? "Open in RomM" : "Open in IGDB") : "",
-    h("div", { class: "picks" }, choice("Which games", lists, tv.kind, async (k) => { await tv.start({ kind: k }); if (page() === "games" && kindNow !== tv.kind) quiet = true, location.hash = (tv.kind ? "games/" + tv.kind : "games"); }), !onlyLists() && choice("Which videos", SOURCES, from2(), source), h("p", { class: "tally" }, `${many(about.videos || 0, "game")} with a video, ${many(favs.games.size, "favourite")}`)), h("p", {}, g.about));
+  $("side").replaceChildren(h("button", { type: "button", class: "tab", title: "Show the game info", "aria-label": "Show the game info for " + g.name, onclick: untuck }, h("b", { "aria-hidden": "true" }, "\u2039"), photo(g.platform, g.id, g.link) ? h("img", { src: photo(g.platform, g.id, g.link), alt: "", decoding: "async", onerror: (e) => e.target.remove() }) : "", h("span", {}, g.name)),
+    h("button", { type: "button", class: "fold", title: "Hide the game info", "aria-label": "Hide the game info", onclick: tuckNow }, h("span", { "aria-hidden": "true" }, "\u203a"), raw('<svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16.5" pathLength="100"/></svg>')), hero(g, h("div", { class: "who" }, h("h2", {}, g.name), stars(g.score) || "", h("small", {}, [g.platform, g.year].filter(Boolean).join(", ")))), h("ul", {}, facts.slice(g.platform ? 1 : 0).filter((x) => x !== g.year).map((x) => h("li", {}, x)), h("li", { class: "how" })), goRow(g),
+    h("div", { class: "picks" }, choice("Which games", lists, tv.kind, async (k) => { await tv.start({ kind: k }); if (page() === "games" && kindNow !== tv.kind) quiet = true, location.hash = (tv.kind ? "games/" + tv.kind : "games"); }), !onlyLists() && choice("Which videos", SOURCES, from2(), source), ["top", "missed"].includes(tv.kind) ? h("span", { class: "yrs" }, listConsole(tv.kind)) : h("span", { class: "yrs" }, choice("Which years", YEARS, localStorage.years || "", async (v) => { if (v) localStorage.years = v; else delete localStorage.years; await tv.start({ kind: tv.kind }); })), h("p", { class: "tally" }, `${many(about.videos || 0, "game")} with a video, ${many(favs.games.size, "favourite")}`)), shotsRow(g), ...story(g)); ring();
 };
 // Clips from RomM or trailers from YouTube: the same game goes on, from the other place
 const source = async (v) => {
@@ -288,7 +458,7 @@ if ("mediaSession" in navigator) for (const [k, f] of [["play", press], ["pause"
 let away = false; const slim = () => { $("slim").hidden = !away || !(cur() || tv.on); if (tv.on && !cur()) { $("ssong").textContent = tv.game?.name || ""; $("sfrom").textContent = "On the screen"; } };
 new IntersectionObserver(([e]) => { away = !e.isIntersecting; slim(); }, { rootMargin: "-40px 0px 0px" }).observe(document.querySelector(".mitte .keys")); $("up").onclick = () => scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });
 // Arrow keys change the game, M switches its sound, W makes it wider, F fills the screen
-addEventListener("keydown", (e) => { if ($("app").hidden || document.getElementById("pop") || e.target.closest?.("input,select,video,textarea,[role=slider]") || e.ctrlKey || e.altKey || e.metaKey) return; const side = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (side && tv.on) tv.move(side); else if (side && whole) turnPicture(side); else if (e.key === "Escape" && whole) leave(); else if (e.key === "m" && tv.on) tv.flip(); else if (e.key === "f") full(); else if (e.key === "w" && roomy.matches) $("app").classList.contains("big") && !whole ? size((+$("app").dataset.size + 1) % 3) : ((fromList = false), whole && leave(), grow(true)); else if (e.key === "l" && roomy.matches) grow(!$("app").classList.contains("big")); else return; e.preventDefault(); });
+addEventListener("keydown", (e) => { if ($("app").hidden || document.getElementById("pop") || document.getElementById("boxpop") || e.target.closest?.("input,select,video,textarea,[role=slider]") || e.ctrlKey || e.altKey || e.metaKey) return; const side = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (side && tv.on) tv.move(side); else if (side && whole) turnPicture(side); else if (e.key === "Escape" && whole) leave(); else if (e.key === "m" && tv.on) tv.flip(); else if (e.key === "i") panelKey(); else if (e.key === "?") help(); else if (e.key === "f") full(); else if (e.key === "w" && roomy.matches) $("app").classList.contains("big") && !whole ? size((+$("app").dataset.size + 1) % 3) : ((fromList = false), whole && leave(), grow(true)); else if (e.key === "l" && roomy.matches) grow(!$("app").classList.contains("big")); else return; e.preventDefault(); });
 
 /* ---------- pages ---------- */
 const away2 = (href, t) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, t);
@@ -449,11 +619,33 @@ const VIEW = {
       : r.mode === "folder" ? [h("p", {}, state), h("div", { class: "row" }, again), h("details", { class: "edit" }, h("summary", {}, "Use RomM in its place"), connect)]
         : [h("p", {}, "Games are an extra, and you do not need RomM for them. Without it, put clips in the games folder (see the README), or use only the key from IGDB below."), h("h3", {}, "Connect RomM"), connect];
     const pass = form(async (d, f) => { await api("password", { old: d.old, new: d.new }); f.reset(); toast("Password changed. Other devices are signed out."); }, h("div", { class: "fields" }, field("Password now", "old", "password", { autocomplete: "current-password" }), field("New password", "new", "password", { autocomplete: "new-password", minlength: 10 }, "At least 10 characters."), h("div", {}, h("button", { class: "btn", type: "submit" }, "Change password"))));
-    put(top("Settings"), h("h2", {}, "Theme"), themeCards(), h("h2", {}, "Games"), ...games, ...(r.mode === "romm" ? [h("h2", {}, "Favourites in RomM"), syncing(r)] : []), h("h2", {}, "Top 100 and missed games"), lists(r.igdb, r), h("h2", {}, "Walkthroughs from YouTube"), walks(r.walk), h("h2", {}, "Password"), pass, h("h2", {}, "This device"), btn("Sign out", async () => { await api("logout", {}); audio.pause(); tv.close(); door(); }, true), h("h2", {}, "About"), h("p", { class: "soft" }, `Pixeljuke ${version}. Free music comes from the Internet Archive, the station list from Radio Browser, the lists of games from IGDB, game videos from your own collection and from YouTube.`));
+    put(top("Settings"), h("h2", {}, "Theme"), themeCards(), h("h2", {}, "Games"), ...games, h("h2", {}, "Beside the video"), bigScreen(), h("h2", {}, "Music during games"), h("p", { class: "soft" }, "When you put on music while a game plays, the songs can come from the years of the game. Albums need a year in their tags."), chipPick("era", [["1", "Songs from the game's years"], ["0", "Any song"]], localStorage.era === "0" ? "0" : "1"), ...(r.mode === "romm" ? [h("h2", {}, "Favourites in RomM"), syncing(r)] : []), h("h2", {}, "Top 100 and missed games"), lists(r.igdb, r), h("h2", {}, "Walkthroughs from YouTube"), walks(r.walk), h("h2", {}, "Password"), pass, h("h2", {}, "This device"), h("p", { class: "soft" }, "TV mode: bigger type and a clear ring round what has focus, for a screen across the room."), chipPick("tvmode", [["0", "Normal"], ["1", "TV mode"]], localStorage.tvmode === "1" ? "1" : "0", tvMode), h("p", { class: "soft", id: "sleepsay" }, sleepSay()), chipPick("", [["0", "No sleep timer"], ["30", "30 minutes"], ["60", "1 hour"], ["90", "90 minutes"]], sleepAt ? "" : "0", (k) => { sleep(Number(k)); $("sleepsay").textContent = sleepSay(); }), btn("Sign out", async () => { await api("logout", {}); audio.pause(); tv.close(); door(); }, true), h("h2", {}, "About"), h("p", { class: "soft" }, `Pixeljuke ${version}. Free music comes from the Internet Archive, the station list from Radio Browser, the lists of games from IGDB, game videos from your own collection and from YouTube.`), credits());
   },
 };
+// A row of choices kept on this device. With no key it only calls done.
+const chipPick = (key, list, now, done) => { const c = h("div", { class: "chips", role: "group" }, list.map(([k, t]) => h("button", { type: "button", "data-k": k, "aria-pressed": String(k === now), onclick: () => { if (key) localStorage[key] = k; c.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === k)); done?.(k); } }, t))); return c; };
+const sleepSay = () => (sleepAt ? `Sleep timer: everything stops at ${new Date(sleepAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : "Sleep timer: stop music and videos after a while. Only on this page.");
+// Who made the console photos: their licences ask for the name
+const credits = () => {
+  const box = h("details", { class: "edit" }, h("summary", {}, "Console photos"));
+  box.addEventListener("toggle", async () => {
+    if (!box.open || box.dataset.done) return; box.dataset.done = "1";
+    try {
+      const rows = (await (await fetch("/consoles/credits.md")).text()).split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| File")).map((l) => l.split("|").map((x) => x.trim()));
+      box.append(h("p", { class: "soft" }, "From Wikimedia Commons, cut out from their background and made smaller."), h("ul", { class: "credits" }, rows.map((r) => h("li", {}, `${r[2]}: ${r[3]}, ${r[4]}. `, h("a", { href: r[5], target: "_blank", rel: "noopener noreferrer" }, "Source")))),
+        h("p", { class: "soft" }, "Arcade cabinets: one CC0 picture by publicdomainq, coloured six ways."));
+    } catch { box.append(h("p", { class: "soft" }, "The list could not be read.")); }
+  });
+  return box;
+};
+// Settings of this device for the big screen: when the game info folds away, and the glow at the sides of a clip
+const bigScreen = () => {
+  const pick = (key, list, now, done) => { const c = h("div", { class: "chips", role: "group" }, list.map(([k, t]) => h("button", { type: "button", "data-k": k, "aria-pressed": String(k === now), onclick: () => { localStorage[key] = k; c.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === k)); done?.(); } }, t))); return c; };
+  return h("div", { class: "bigset" }, h("p", { class: "soft" }, "The game info folds away after this time. Click its edge to bring it back. Saved on this device."), pick("fold", FOLDS, localStorage.fold || "30", () => { if (!$("side").hidden && !$("side").classList.contains("tucked")) tuckLater(); }),
+    h("p", { class: "soft" }, "When a clip does not fill the screen, its colours glow at the sides."), pick("glow", [["1", "Glow"], ["0", "Plain black"]], localStorage.glow === "0" ? "0" : "1"));
+};
 const consoles = (list, now) => { const x = h("select", { "aria-label": "Console" }); fillConsoles(x, list, now); return x; };
-const fillConsoles = (x, list, now) => { x.replaceChildren(h("option", { value: "" }, "All consoles"), ...Object.entries(list).map(([p, c]) => h("option", { value: p }, `${p} (${c})`))); x.value = list[now] ? now : ""; };
+const fillConsoles = (x, list, now) => { x.replaceChildren(h("option", { value: "" }, "All consoles"), ...Object.entries(list).map(([p, c]) => h("option", { value: p }, c ? `${p} (${c})` : p))); x.value = list[now] ? now : ""; };
 // The shelf. Each kind has a console choice of its own
 const shelf = async (put, here, tabs, info, kind) => {
   const loved = kind === "fav", world = kind === "missed" || kind === "top", P = kind ? kind + "Platform" : "platform", O = kind ? kind + "Sort" : "sort", plat = consoles(kind ? {} : info.platforms, gameAt[P]); let word = kind ? "" : gameAt.q;

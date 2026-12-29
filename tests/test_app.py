@@ -932,3 +932,48 @@ class Games(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class YearsTest(unittest.TestCase):
+    def test_years_from_the_query(self):
+        self.assertEqual(server._years({"from": "1985", "to": "1994"}), (1985, 1994))
+        self.assertEqual(server._years({"from": "1990"}), (1990, 2999))
+        self.assertIsNone(server._years({}))
+        self.assertIsNone(server._years({"from": "19x0", "to": "1; drop"}))
+
+    def test_random_songs_only_from_those_years(self):
+        from pixeljuke.library import Library
+        lib = Library.__new__(Library)
+        lib.lock = threading.Lock()
+        lib.albums = [{"id": "a", "year": 1987, "tracks": [{"id": "t1"}]}, {"id": "b", "year": 2003, "tracks": [{"id": "t2"}]}, {"id": "c", "year": None, "tracks": [{"id": "t3"}]}]
+        lib.songs = lambda ids: ids
+        self.assertEqual(lib.random(years=(1980, 1989)), ["t1"])
+        self.assertEqual(sorted(lib.random()), ["t1", "t2", "t3"])
+
+    def test_game_videos_only_from_those_years(self):
+        from pixeljuke.romm import Romm
+        r = Romm.__new__(Romm)
+        r.lock = threading.Lock()
+        r.items = [{"id": 1, "year": 1991, "platform": "Game Boy", "video": "v1", "tube": None}, {"id": 2, "year": 1998, "platform": "Game Boy", "video": "v2", "tube": None}, {"id": 3, "year": None, "platform": "Game Boy", "video": "v3", "tube": None}]
+        r.dead = lambda: []
+        r._out = lambda g, how: g["id"]
+        self.assertEqual(r.pick("", "own", years=(1990, 1994)), [1])
+        self.assertEqual(sorted(r.pick("", "own")), [1, 2, 3])
+
+
+class PlayTest(unittest.TestCase):
+    def test_play_link_only_for_consoles_romm_can_run(self):
+        from unittest import mock
+        from pixeljuke import romm
+        r = romm.Romm.__new__(romm.Romm)
+        r.store = mock.Mock(get=lambda k: {"url": "https://romm.example", "token": "x"} if k == "romm" else None)
+        g = {"id": 7, "video": None, "cover": None, "small": None}
+        self.assertEqual(r._out({**g, "play": True})["play"], "https://romm.example/rom/7/ejs")
+        self.assertIsNone(r._out({**g, "play": False})["play"])
+        beat = {"EMULATION": {"DISABLE_EMULATOR_JS": False, "EJS_CORES": {"snes": ["snes9x"], "gb": ["gambatte"]}}}
+        with mock.patch.object(romm, "fetch_json", return_value=beat):
+            self.assertEqual(romm.Romm._cores("https://romm.example"), {"snes", "gb"})
+        with mock.patch.object(romm, "fetch_json", return_value={"EMULATION": {"DISABLE_EMULATOR_JS": True, "EJS_CORES": {"snes": []}}}):
+            self.assertEqual(romm.Romm._cores("https://romm.example"), set())
+        with mock.patch.object(romm, "fetch_json", side_effect=romm.NetError("down")):
+            self.assertEqual(romm.Romm._cores("https://romm.example"), set())

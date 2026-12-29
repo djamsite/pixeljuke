@@ -362,10 +362,10 @@ class Library:
             found = {t["id"]: {**t, "album": a["id"], "from": f"{t.get('by') or a['by']} - {a['name']}" if t.get("by") or a["by"] else a["name"], "cover": a["cover"]} for a in self.albums for t in a["tracks"]}
         return [found[i] for i in ids if i in found]
 
-    def random(self, most=100):
-        """Any songs from the whole library, every song with the same chance."""
+    def random(self, most=100, years=None):
+        """Any songs from the whole library, every song with the same chance. years: only songs of albums from those years."""
         with self.lock:
-            ids = [t["id"] for a in self.albums for t in a["tracks"]]
+            ids = [t["id"] for a in self.albums if not years or years[0] <= (a.get("year") or 0) <= years[1] for t in a["tracks"]]
         return self.songs(random.sample(ids, min(most, len(ids))))
 
     def file(self, fid):

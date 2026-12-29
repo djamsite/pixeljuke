@@ -77,6 +77,19 @@ class Romm:
     def url(self):
         return (self.store.get("romm") or {}).get("url", "")
 
+    @staticmethod
+    def _cores(url):
+        """The consoles RomM can run in the browser. Its heartbeat needs no token."""
+        home = urllib.parse.urlsplit(url)[:2]
+        try:
+            d = fetch_json(f"{url}/api/heartbeat", lambda u: urllib.parse.urlsplit(u)[:2] == home, {"Accept": "application/json"}, 15, 1 << 20)
+            emu = d.get("EMULATION") or {}
+            if emu.get("DISABLE_EMULATOR_JS"):
+                return set()
+            return {k for k in (emu.get("EJS_CORES") or {}) if isinstance(k, str)}
+        except (NetError, AttributeError):
+            return set()
+
     def _ask(self, url, token, offset, limit):
         # Only this one server gets the token, also when it answers with a redirect.
         home = urllib.parse.urlsplit(url)
@@ -146,6 +159,9 @@ class Romm:
             return
         if self.store.get("romm") != conf:
             return  # changed or switched off meanwhile
+        cores = self._cores(conf["url"])
+        for g in found:
+            g["play"] = g.pop("slug", "") in cores
         with self.lock:
             self.items, self.state, self.known, self.have = found, "ready", {}, have
         self.cache.write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
@@ -186,7 +202,7 @@ class Romm:
             score = votes = 0
         return {"id": r["id"], "score": score, "votes": votes, "players": text(meta.get("player_count"), 12), "small": _path(r.get("path_cover_small")), "name": text(r.get("name") or r.get("fs_name_no_ext")), "platform": text(r.get("platform_display_name"), 60) or "Other",
                 "year": year, "genres": [text(g, 40) for g in (meta.get("genres") or [])[:3]], "about": text(r.get("summary"), 500),
-                "video": video, "tube": tube, "cover": _path(r.get("path_cover_large"))}
+                "video": video, "tube": tube, "cover": _path(r.get("path_cover_large")), "slug": text(r.get("platform_slug"), 60)}
 
     def info(self):
         with self.lock:
@@ -201,7 +217,8 @@ class Romm:
             return {**g, "video": here(g["video"]) if source != "youtube" else None, "clip": here(g["video"]), "cover": here(g["cover"]), "small": here(g["small"]), "link": None}
         full = lambda p: f"{self.url}/{p}" if p else None  # noqa: E731
         return {**g, "video": f"{self.url}/assets/romm/resources/{g['video']}" if g["video"] and source != "youtube" else None,
-                "clip": f"{self.url}/assets/romm/resources/{g['video']}" if g["video"] else None, "cover": full(g["cover"]), "small": full(g.get("small") or g["cover"]), "link": f"{self.url}/rom/{g['id']}"}
+                "clip": f"{self.url}/assets/romm/resources/{g['video']}" if g["video"] else None, "cover": full(g["cover"]), "small": full(g.get("small") or g["cover"]), "link": f"{self.url}/rom/{g['id']}",
+                "play": f"{self.url}/rom/{g['id']}/ejs" if g.get("play") else None}
 
     @staticmethod
     def _rank(g):
@@ -307,12 +324,12 @@ class Romm:
         with self.lock:
             return next((g for g in self.items if g["id"] == gid), None)
 
-    def pick(self, platform, source, most=100, only=None, first=None, every=False):
+    def pick(self, platform, source, most=100, only=None, first=None, every=False, years=None):
         """source: own = only clips, youtube = only YouTube, best = YouTube when it has something, else the clip, first = the clip when there is one, else YouTube."""
         dead = set(self.dead())
         good = lambda g: g["tube"] and g["tube"] not in dead  # noqa: E731
         with self.lock:
-            items = [g for g in self.items if (not platform or g["platform"] == platform) and (only is None or g["id"] in only) and (g["video"] if source == "own" else good(g) if source == "youtube" and not every else g["video"] or good(g) if source in ("best", "first") else True)]
+            items = [g for g in self.items if (not platform or g["platform"] == platform) and (only is None or g["id"] in only) and (not years or years[0] <= (g.get("year") or 0) <= years[1]) and (g["video"] if source == "own" else good(g) if source == "youtube" and not every else g["video"] or good(g) if source in ("best", "first") else True)]
             start = [g for g in self.items if g["id"] == first] if first else []
         fit = lambda g: self._out(g, "youtube" if source in ("youtube", "best") and good(g) else "")  # noqa: E731
         out = [fit(g) for g in random.sample(items, min(most, len(items))) if g["id"] != first]

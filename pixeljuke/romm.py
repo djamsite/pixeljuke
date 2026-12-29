@@ -47,7 +47,12 @@ class Romm:
         self.known = {}  # facts of games that somebody looked at
         self.have = {}  # every game of every console, also those without a video: its names and its numbers at IGDB
         self.all = cache.with_name("romm-all.json")
+        self.lib, self.libfile, self.version = [], cache.with_name("romm-play.json"), ""  # every game, for Play
         if store.get("romm"):
+            try:
+                self.lib = json.loads(self.libfile.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
             try:
                 self.items, self.state = json.loads(cache.read_text(encoding="utf-8")), "ready"
             except (OSError, ValueError):
@@ -78,17 +83,37 @@ class Romm:
         return (self.store.get("romm") or {}).get("url", "")
 
     @staticmethod
-    def _cores(url):
-        """The consoles RomM can run in the browser. Its heartbeat needs no token."""
+    def _beat(url):
+        """The consoles RomM can run in the browser, each with its players (the best first), and RomM's version.
+        Its heartbeat needs no token."""
         home = urllib.parse.urlsplit(url)[:2]
         try:
             d = fetch_json(f"{url}/api/heartbeat", lambda u: urllib.parse.urlsplit(u)[:2] == home, {"Accept": "application/json"}, 15, 1 << 20)
-            emu = d.get("EMULATION") or {}
+            emu, ver = d.get("EMULATION") or {}, text((d.get("SYSTEM") or {}).get("VERSION"), 30)
             if emu.get("DISABLE_EMULATOR_JS"):
-                return set()
-            return {k for k in (emu.get("EJS_CORES") or {}) if isinstance(k, str)}
+                return {}, ver
+            return {k: [c for c in v if isinstance(c, str) and re.fullmatch(r"[a-z0-9_]{1,40}", c)] for k, v in (emu.get("EJS_CORES") or {}).items() if isinstance(k, str) and isinstance(v, list)}, ver
         except (NetError, AttributeError):
-            return set()
+            return {}, ""
+
+    @staticmethod
+    def _lite(r):
+        """One game for the Play page: also those without a video."""
+        if not isinstance(r.get("id"), int) or r.get("missing_from_fs"):
+            return None
+        meta = r.get("metadatum") or {}
+        try:
+            year = time.gmtime(int(meta["first_release_date"]) / 1000).tm_year
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            year = None
+        try:
+            score = round(min(100.0, max(0.0, float(meta.get("average_rating") or 0))))
+            votes = int((r.get("igdb_metadata") or {}).get("total_rating_count") or 0)
+        except (TypeError, ValueError):
+            score = votes = 0
+        return {"id": r["id"], "votes": votes, "name": text(r.get("name") or r.get("fs_name_no_ext")), "platform": text(r.get("platform_display_name"), 60) or "Other",
+                "slug": text(r.get("platform_slug"), 60), "year": year, "score": score, "small": _path(r.get("path_cover_small")), "cover": _path(r.get("path_cover_large")),
+                "size": r.get("fs_size_bytes") if isinstance(r.get("fs_size_bytes"), int) else 0}
 
     def _ask(self, url, token, offset, limit):
         # Only this one server gets the token, also when it answers with a redirect.
@@ -128,7 +153,8 @@ class Romm:
     def forget(self):
         self.store.set(romm=None, favsync=None)
         with self.lock:
-            self.items, self.state, self.known, self.have, self.files = [], "loading" if self.filled else "off", {}, {}, {}
+            self.items, self.state, self.known, self.have, self.files, self.lib = [], "loading" if self.filled else "off", {}, {}, {}, []
+        self.libfile.unlink(missing_ok=True)
         self.cache.unlink(missing_ok=True)
         self.all.unlink(missing_ok=True)
         self.wake.set()
@@ -137,11 +163,12 @@ class Romm:
         conf = self.store.get("romm")
         if not conf:
             return self._folder()
-        found, have, offset = [], {}, 0
+        found, have, every, offset = [], {}, [], 0
         try:
             while True:
                 d = self._ask(conf["url"], conf["token"], offset, 100)
                 found += [g for g in map(self._game, d["items"]) if g]
+                every += [g for g in map(self._lite, d["items"]) if g]
                 for g in d["items"]:
                     mine = have.setdefault(text(g.get("platform_display_name"), 60) or "Other", {"names": [], "ids": []})
                     mine["names"].append(text(g.get("name") or g.get("fs_name_no_ext")))
@@ -159,11 +186,14 @@ class Romm:
             return
         if self.store.get("romm") != conf:
             return  # changed or switched off meanwhile
-        cores = self._cores(conf["url"])
+        cores, self.version = self._beat(conf["url"])
         for g in found:
             g["play"] = g.pop("slug", "") in cores
+        for g in every:
+            g["core"] = (cores.get(g["slug"]) or [None])[0]
         with self.lock:
-            self.items, self.state, self.known, self.have = found, "ready", {}, have
+            self.items, self.state, self.known, self.have, self.lib = found, "ready", {}, have, every
+        self.libfile.write_text(json.dumps(every, ensure_ascii=False), encoding="utf-8")
         self.cache.write_text(json.dumps(found, ensure_ascii=False), encoding="utf-8")
         self.all.write_text(json.dumps(have, ensure_ascii=False), encoding="utf-8")
 

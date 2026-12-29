@@ -972,8 +972,93 @@ class PlayTest(unittest.TestCase):
         self.assertIsNone(r._out({**g, "play": False})["play"])
         beat = {"EMULATION": {"DISABLE_EMULATOR_JS": False, "EJS_CORES": {"snes": ["snes9x"], "gb": ["gambatte"]}}}
         with mock.patch.object(romm, "fetch_json", return_value=beat):
-            self.assertEqual(romm.Romm._cores("https://romm.example"), {"snes", "gb"})
+            self.assertEqual(romm.Romm._beat("https://romm.example")[0], {"snes": ["snes9x"], "gb": ["gambatte"]})
         with mock.patch.object(romm, "fetch_json", return_value={"EMULATION": {"DISABLE_EMULATOR_JS": True, "EJS_CORES": {"snes": []}}}):
-            self.assertEqual(romm.Romm._cores("https://romm.example"), set())
+            self.assertEqual(romm.Romm._beat("https://romm.example")[0], {})
         with mock.patch.object(romm, "fetch_json", side_effect=romm.NetError("down")):
-            self.assertEqual(romm.Romm._cores("https://romm.example"), set())
+            self.assertEqual(romm.Romm._beat("https://romm.example")[0], {})
+
+
+class PlayPageTest(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        from pixeljuke import play, romm
+        self.dir = tempfile.TemporaryDirectory()
+        r = romm.Romm.__new__(romm.Romm)
+        r.lock, r.version = threading.Lock(), "5.5.2"
+        r.store = mock.Mock(get=lambda k, d=None: {"url": "http://romm.example", "token": "t"} if k == "romm" else d)
+        r.lib = [{"id": 1, "name": "Zelda", "platform": "SNES", "slug": "snes", "year": 1991, "score": 95, "votes": 900, "small": "a.png", "cover": None, "size": 1, "core": "snes9x"},
+                 {"id": 2, "name": "Halo", "platform": "Xbox", "slug": "xbox", "year": 2001, "score": 90, "votes": 50, "small": None, "cover": None, "size": 1, "core": None},
+                 {"id": 3, "name": "Wind Waker", "platform": "GameCube", "slug": "ngc", "year": 2002, "score": 94, "votes": 800, "small": None, "cover": None, "size": 1, "core": None}]
+        saved = {}
+        store = mock.Mock(lock=threading.RLock(), get=lambda k, d=None: saved.get(k, d), set=lambda **kw: saved.update(kw))
+        self.play = play.Play(r, store, pathlib.Path(self.dir.name))
+        self.mod = play
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_shelf_filters_and_badges(self):
+        d = self.play.shelf("", "", 1, "")
+        self.assertEqual([g["id"] for g in d["items"]], [1, 3, 2])
+        self.assertEqual(d["browser"], 1)
+        self.assertEqual([g["id"] for g in self.play.shelf("", "", 1, "browser")["items"]], [1])
+        dev = self.play.shelf("", "wind", 1, "device")["items"]
+        self.assertEqual([(g["id"], g["app"]) for g in dev], [(3, "Dolphin")])
+        self.assertEqual(self.play.shelf("", "", 1, "")["items"][0]["small"], "http://romm.example/a.png")
+
+    def test_recent_keeps_order_and_refuses_strangers(self):
+        self.play.played(1)
+        self.play.played(3)
+        self.play.played(1)
+        self.assertEqual([g["id"] for g in self.play.recent()["items"]], [1, 3])
+        with self.assertRaises(self.mod.NetError):
+            self.play.played(99)
+        with self.assertRaises(self.mod.NetError):
+            self.play.played(True)
+
+    def test_player_files_stay_in_their_folder(self):
+        for bad in ("../x.js", "cores/../../x.js", "/etc/passwd.js", "a\\b.js", "loader.exe", "x" * 400 + ".js"):
+            self.assertIsNone(self.play.emu(bad), bad)
+        from unittest import mock
+        with mock.patch.object(self.play, "_fetch", side_effect=lambda url, path, where: (where.parent.mkdir(parents=True, exist_ok=True), where.write_text("ok"))) as f:
+            where, kind = self.play.emu("cores/snes9x-wasm.data")
+            self.play.emu("cores/snes9x-wasm.data")
+        self.assertEqual(f.call_count, 1)
+        self.assertEqual(kind, "application/octet-stream")
+        self.assertTrue(str(where).startswith(self.dir.name))
+
+    def test_saves_round_trip_and_limits(self):
+        self.play.saves = pathlib.Path(self.dir.name) / "saves"
+        self.assertEqual(self.play.saved(1), {"state": None, "sram": None})
+        self.play.keep(1, "state", 5, io.BytesIO(b"hello"))
+        self.assertEqual(self.play.save_file(1, "state").read_bytes(), b"hello")
+        self.assertIsNotNone(self.play.saved(1)["state"])
+        for bad in ((1, "state", 0), (1, "sram", (4 << 20) + 1), (1, "evil", 5), (99, "state", 5)):
+            with self.assertRaises(self.mod.NetError):
+                self.play.keep(bad[0], bad[1], bad[2], io.BytesIO(b"hello"))
+        with self.assertRaises(self.mod.NetError):  # cut short: nothing is kept
+            self.play.keep(3, "sram", 10, io.BytesIO(b"abc"))
+        self.assertIsNone(self.play.save_file(3, "sram"))
+        self.assertIsNone(self.play.save_file(1, "../x"))
+
+    def test_tickets_name_one_game_and_expire(self):
+        self.play.names[3] = "Wind Waker.rvz"
+        t = self.play.ticket(3)
+        self.assertEqual((t["system"], t["file"]), ("gamecube", "Wind Waker.rvz"))
+        self.assertEqual(self.play.by_ticket(t["ticket"]), 3)
+        self.assertIsNone(self.play.by_ticket("x" * 32))
+        self.play.tickets[t["ticket"]] = (3, 0)
+        self.assertIsNone(self.play.by_ticket(t["ticket"]))
+        with self.assertRaises(self.mod.NetError):
+            self.play.ticket(99)
+
+    def test_bios_prefers_the_known_file(self):
+        from unittest import mock
+        rows = [{"id": 7, "file_name": "other.bin"}, {"id": 8, "file_name": "scph5501.bin"}]
+        conf = {"url": "http://romm.example", "token": "t"}
+        with mock.patch.object(self.mod, "fetch_json", return_value=rows):
+            self.assertEqual(self.play._bios(conf, 4, "psx", 1), "/media/bios/8/scph5501.bin")
+            self.assertIsNone(self.play._bios(conf, 4, "nds", 1))  # two files, none known: none
+        with mock.patch.object(self.mod, "fetch_json", side_effect=self.mod.NetError("403")):
+            self.assertIsNone(self.play._bios(conf, 4, "psx", 1))

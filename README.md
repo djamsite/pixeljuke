@@ -182,6 +182,28 @@ Trailers that YouTube has removed are skipped and not offered again. "Read games
 
 Under "Which videos" you choose where they come from: "Best quality" takes YouTube when it has the game and the clip when not, "Clips first" the other way round, and the other two stay with one source.
 
+## Play
+
+With RomM, the **Play** page lists every game of RomM, also those without a clip, and plays them right in the browser: with the keyboard, a game controller, or touch buttons on a phone. Your best known games come first, and the games you played last wait at the top.
+
+The player is the one RomM itself carries (EmulatorJS). Pixeljuke brings its files and the game from your RomM, so the browser only ever talks to Pixeljuke, and the RomM token stays on the server. Nothing of the player is in this repository. The files are kept in `data/emu` after the first use.
+
+Each game says where it runs. The browser handles the consoles up to PlayStation, Nintendo 64, DS, Saturn and PSP. GameCube, PS2, Dreamcast, Switch and the like are marked with the emulator to use on a computer or phone.
+
+The player page relaxes the rules for scripts a little (WebAssembly and scripts the player builds itself), only on that page.
+
+**Saves.** Save State in the player, and the game's own saves (battery, memory card), are kept in `data/saves` on the server. Start the game on another device and "Carry on" brings you back. No RomM rights beyond `roms.read` are needed.
+
+**BIOS.** Some consoles want a BIOS file (Neo Geo, Sega CD, Saturn, PlayStation for the best results). Pixeljuke passes the one from RomM to the player when the token may read firmware: add `firmware.read` to the token.
+
+**Big consoles on a Windows computer.** Install [RetroBat](https://www.retrobat.org) and the helper in [`tools/windows`](tools/windows):
+
+```
+powershell -ExecutionPolicy Bypass -File install.ps1 -Server https://your-pixeljuke-address
+```
+
+"Play on this PC" then gives the helper a link that works for 30 minutes and only for that game. The helper downloads the game once (to `%LOCALAPPDATA%\Pixeljuke\games`) and starts it in RetroBat. It takes games only from the address it was installed for, and needs no administrator. `install.ps1 -Remove` takes it away again.
+
 ## Top 100 and missed games
 
 With your own free key for [IGDB](https://www.igdb.com), the Games page gets two more shelves. "Top 100" shows the games of each console with the most votes on IGDB and marks the ones you have. "Missed" shows well known games that you do not have, with their trailers. Settings tells you how to get the key; RomM uses the same one. The lists are read again once a day.

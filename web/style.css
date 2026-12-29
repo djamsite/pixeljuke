@@ -236,3 +236,9 @@ html.tvmode :focus-visible{outline:4px solid var(--vfd)!important;outline-offset
 #boxpop .x{position:fixed;top:16px;right:16px;width:44px;height:44px;border-radius:50%;background:#000a;color:#fff;border:1px solid #fff5;font-size:24px;cursor:pointer}
 @media(prefers-reduced-motion:reduce){#boxpop .fly,#boxpop .cube{transition:none}}
 body.boxing #tube{filter:brightness(.3);transition:filter .35s}
+.pbox{display:block;position:relative;color:inherit;text-decoration:none;border-radius:8px}.pbox:focus-visible{outline:3px solid var(--vfd);outline-offset:3px}
+.pwhere{position:absolute;left:6px;top:6px;z-index:2;font-style:normal;font-size:11px;font-weight:600;line-height:1.5;padding:0 7px;border-radius:5px;max-width:calc(100% - 12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px #0008}
+.pwhere.browser{background:var(--vfd);color:#1d1946}.pwhere.device{background:#3b3f9a;color:#fff}
+.carry{margin:0 0 18px}.carry h2{font-size:17px;margin:0 0 8px}.boxes.strip{display:flex;overflow-x:auto;gap:14px;padding-bottom:8px;scrollbar-width:thin}.boxes.strip>.game{flex:0 0 130px}
+.game>.pbox{width:100%}
+.bigset pre.cmd{white-space:pre-wrap;word-break:break-all;background:#0006;border-radius:8px;padding:8px 10px;font-size:13px;margin:6px 0}

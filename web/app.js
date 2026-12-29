@@ -192,7 +192,7 @@ let listAt = 0; const roomy = matchMedia("(min-width:1100px)"), grow = (x) => {
   big.wake();
 };
 // Under the big screen the tops of the boxes from the list peek out: press them and the list slides in
-const LISTS = { music: "Your albums", free: "Free music", radio: "Your stations", games: "Games shelf", settings: "Settings" };
+const LISTS = { music: "Your albums", free: "Free music", radio: "Your stations", games: "Games shelf", play: "Games to play", settings: "Settings" };
 const edge = () => {
   const word = page() === "games" && kindNow ? SHELVES.find(([k]) => k === kindNow)[2] : LISTS[page()], all = [...$("main").querySelectorAll(".boxes .game, .rw, .item")], near = Math.max(0, all.findIndex((e) => e.offsetParent && e.offsetTop + e.offsetHeight > $("low").scrollTop));
   const some = [...all.slice(near), ...all.slice(0, near)].slice(0, 32).map((e) => { const name = e.querySelector("b")?.textContent || "", img = e.querySelector("img"), i = h("i", {}, pic(img?.getAttribute("src"), name)); i.style.setProperty("--c", spine(name)); i.firstChild.loading = "eager"; return i; });
@@ -420,7 +420,7 @@ const shown = () => { const g = tv.game; $("idle").hidden = !!g || !!cur(); side
 let level = Number(localStorage.level ?? (localStorage.vol ?? 73) * 0.3), silent = false; if (!(level >= 0 && level <= 30)) level = 22;
 const loudness = () => (silent ? 0 : (level / 30) ** 2), louder = () => { audio.volume = (level / 30) ** 2; audio.muted = silent; tv.loud(); dials.volume(level, silent); $("loud").value = silent ? 0 : level; fill($("loud")); };
 $("loud").oninput = () => { level = +$("loud").value; silent = false; localStorage.level = level; louder(); };
-const PAGES = [["music", "Music library", "music"], ["free", "Free music", "free"], ["radio", "Radio", "radio"], ["games", "Games", "game"], ["settings", "Settings", "gear"]];
+const PAGES = [["music", "Music library", "music"], ["free", "Free music", "free"], ["radio", "Radio", "radio"], ["games", "Games", "game"], ["play", "Play", "play"], ["settings", "Settings", "gear"]];
 const page = () => { const p = location.hash.slice(1).split("/")[0]; return p === "upload" || !PAGES.some(([k]) => k === p) ? "music" : p; }, pageAt = () => PAGES.findIndex(([k]) => k === page());
 let knob = {}, kindNow = ""; const dial = (k) => { knob = k; dials.console("Console", k.list || [], Math.max(0, k.at || 0)); dials.order(k.ways ? (k.ways.find(([w]) => w === k.way) || k.ways[0])[1] : ""); };
 const hush = (x) => { silent = x; louder(); paint(); };
@@ -600,6 +600,7 @@ const VIEW = {
     draw();
     if (put(top("Radio", "Your browser plays each station directly from its own server."), h("h2", {}, "Your stations"), kept, h("h2", {}, "Find more stations"), h("p", { class: "soft" }, "Press Keep to add a station to your list. You can keep up to 200."), f, chips, out, h("p", { class: "soft after" }, "The list comes from Radio Browser, where anybody can add a station. Pixeljuke cannot check if a station has the rights to its music, so look at its page first."), h("h2", {}, "Add one by hand"), own)) find(radioWord);
   },
+  async play(put, id, here) { return playPage(put, here); },
   async games(put, id, here) {
     const i = (about = await api("videos/info"));
     if (i.mode === "off") return put(top("Games"), h("div", { class: "note" }, h("p", {}, "Games are an extra. There are three ways to get them, and one is enough:"), h("ul", {}, h("li", {}, "RomM, a program that keeps your game collection."), h("li", {}, "A games folder with clips of your own."), h("li", {}, "Only a free key from IGDB: the best known games of the consoles you pick, with their trailers.")), btn("Set up games", () => go("settings"))));
@@ -619,7 +620,7 @@ const VIEW = {
       : r.mode === "folder" ? [h("p", {}, state), h("div", { class: "row" }, again), h("details", { class: "edit" }, h("summary", {}, "Use RomM in its place"), connect)]
         : [h("p", {}, "Games are an extra, and you do not need RomM for them. Without it, put clips in the games folder (see the README), or use only the key from IGDB below."), h("h3", {}, "Connect RomM"), connect];
     const pass = form(async (d, f) => { await api("password", { old: d.old, new: d.new }); f.reset(); toast("Password changed. Other devices are signed out."); }, h("div", { class: "fields" }, field("Password now", "old", "password", { autocomplete: "current-password" }), field("New password", "new", "password", { autocomplete: "new-password", minlength: 10 }, "At least 10 characters."), h("div", {}, h("button", { class: "btn", type: "submit" }, "Change password"))));
-    put(top("Settings"), h("h2", {}, "Theme"), themeCards(), h("h2", {}, "Games"), ...games, h("h2", {}, "Beside the video"), bigScreen(), h("h2", {}, "Music during games"), h("p", { class: "soft" }, "When you put on music while a game plays, the songs can come from the years of the game. Albums need a year in their tags."), chipPick("era", [["1", "Songs from the game's years"], ["0", "Any song"]], localStorage.era === "0" ? "0" : "1"), ...(r.mode === "romm" ? [h("h2", {}, "Favourites in RomM"), syncing(r)] : []), h("h2", {}, "Top 100 and missed games"), lists(r.igdb, r), h("h2", {}, "Walkthroughs from YouTube"), walks(r.walk), h("h2", {}, "Password"), pass, h("h2", {}, "This device"), h("p", { class: "soft" }, "TV mode: bigger type and a clear ring round what has focus, for a screen across the room."), chipPick("tvmode", [["0", "Normal"], ["1", "TV mode"]], localStorage.tvmode === "1" ? "1" : "0", tvMode), h("p", { class: "soft", id: "sleepsay" }, sleepSay()), chipPick("", [["0", "No sleep timer"], ["30", "30 minutes"], ["60", "1 hour"], ["90", "90 minutes"]], sleepAt ? "" : "0", (k) => { sleep(Number(k)); $("sleepsay").textContent = sleepSay(); }), btn("Sign out", async () => { await api("logout", {}); audio.pause(); tv.close(); door(); }, true), h("h2", {}, "About"), h("p", { class: "soft" }, `Pixeljuke ${version}. Free music comes from the Internet Archive, the station list from Radio Browser, the lists of games from IGDB, game videos from your own collection and from YouTube.`), credits());
+    put(top("Settings"), h("h2", {}, "Theme"), themeCards(), h("h2", {}, "Games"), ...games, h("h2", {}, "Play"), playSettings(), h("h2", {}, "Beside the video"), bigScreen(), h("h2", {}, "Music during games"), h("p", { class: "soft" }, "When you put on music while a game plays, the songs can come from the years of the game. Albums need a year in their tags."), chipPick("era", [["1", "Songs from the game's years"], ["0", "Any song"]], localStorage.era === "0" ? "0" : "1"), ...(r.mode === "romm" ? [h("h2", {}, "Favourites in RomM"), syncing(r)] : []), h("h2", {}, "Top 100 and missed games"), lists(r.igdb, r), h("h2", {}, "Walkthroughs from YouTube"), walks(r.walk), h("h2", {}, "Password"), pass, h("h2", {}, "This device"), h("p", { class: "soft" }, "TV mode: bigger type and a clear ring round what has focus, for a screen across the room."), chipPick("tvmode", [["0", "Normal"], ["1", "TV mode"]], localStorage.tvmode === "1" ? "1" : "0", tvMode), h("p", { class: "soft", id: "sleepsay" }, sleepSay()), chipPick("", [["0", "No sleep timer"], ["30", "30 minutes"], ["60", "1 hour"], ["90", "90 minutes"]], sleepAt ? "" : "0", (k) => { sleep(Number(k)); $("sleepsay").textContent = sleepSay(); }), btn("Sign out", async () => { await api("logout", {}); audio.pause(); tv.close(); door(); }, true), h("h2", {}, "About"), h("p", { class: "soft" }, `Pixeljuke ${version}. Free music comes from the Internet Archive, the station list from Radio Browser, the lists of games from IGDB, game videos from your own collection and from YouTube.`), credits());
   },
 };
 // A row of choices kept on this device. With no key it only calls done.
@@ -637,6 +638,15 @@ const credits = () => {
     } catch { box.append(h("p", { class: "soft" }, "The list could not be read.")); }
   });
   return box;
+};
+// Play: what plays where, and the helper that takes the big consoles to RetroBat on a Windows computer
+const playSettings = () => {
+  const cmd = `powershell -ExecutionPolicy Bypass -File install.ps1 -Server ${location.origin}`;
+  return h("div", { class: "bigset" },
+    h("p", { class: "soft" }, "Games up to PlayStation, Nintendo 64, DS, Saturn and PSP play right in the browser. Saves (Save State, and the game's own saves) stay in Pixeljuke, so you carry on on any device."),
+    h("p", { class: "soft" }, "GameCube, PS2, Dreamcast, Switch and the like need an emulator on the device. On a Windows computer, install RetroBat (retrobat.org) and the Pixeljuke helper: then \u201cPlay on this PC\u201d downloads the game once and opens it there. Get the helper from the tools/windows folder of Pixeljuke, and run in that folder:"),
+    h("pre", { class: "cmd" }, cmd), btn("Copy", async () => { await navigator.clipboard?.writeText(cmd); toast("Copied."); }, true),
+    h("p", { class: "soft" }, "On an Android phone, Argosy (RomM's own app) plays them. Away from home, Play works over Tailscale like the rest of Pixeljuke."));
 };
 // Settings of this device for the big screen: when the game info folds away, and the glow at the sides of a clip
 const bigScreen = () => {
@@ -672,6 +682,32 @@ const shelf = async (put, here, tabs, info, kind) => {
   src.id = "src"; src.onchange = guard(() => source(src.value));
   const info2 = h("button", { type: "button", class: "btn plain", "aria-pressed": String(card.on), onclick: () => { info2.setAttribute("aria-pressed", card.flip()); info2.textContent = "Info cards: " + (card.on ? "on" : "off"); } }, "Info cards: " + (card.on ? "on" : "off"));
   if (put(top(kind ? shelves().find(([k]) => k === kind)[2] : "Games", loved ? "Press a box to watch it, and your other favourites after it." : kind === "top" ? "The best known games, from IGDB." : kind === "missed" ? "Well known games, from IGDB." : `${many(info.videos, "game")} with a video, ${many(info.favs, "favourite")}`, tabs), h("div", { class: "tools" }, find, plat, !onlyLists() && src, info2), kind !== "top" && chips, count, grid, more)) await fresh();
+};
+// Play: every game of RomM, to play here in the browser, or on a device when the browser can't run its console
+const playAt = { platform: "", where: "", q: "" };
+const playTile = (g) => {
+  const b = h("a", { class: "pbox", href: "/player?id=" + g.id, "aria-label": `Play ${g.name}, ${g.platform}` }, box(g), h("i", { class: "pwhere " + g.where }, g.where === "browser" ? "Play here" : g.app));
+  b.onclick = () => { if (tv.running) tv.toggle(); hushMusic(); };
+  return h("div", { class: "game" }, b, h("b", {}, g.name), h("span", {}, [g.platform, g.year].filter(Boolean).join(", ")));
+};
+const playPage = async (put, here) => {
+  if (about.mode !== "romm") { await learn(); }
+  if (about.mode !== "romm") return put(top("Play", "Play uses the games in RomM. Connect RomM in Settings first.", btn("Settings", () => go("settings"), true, "gear")));
+  const grid = h("div", { class: "boxes" }), more = h("div", { class: "more" }), count = h("p", { class: "soft" }), plat = h("select", { "aria-label": "Console" }); let sheet = 0, my = 0;
+  const ways = [["", "All"], ["browser", "Plays here"], ["device", "Needs a device"]];
+  const chips = h("div", { class: "chips" }, ways.map(([k, t]) => h("button", { type: "button", "data-k": k, onclick: guard(() => { playAt.where = k; return fresh(); }) }, t)));
+  const load = async () => {
+    const mine = my, d = await api("play/games?" + new URLSearchParams({ platform: playAt.platform, where: playAt.where, q: playAt.q, page: sheet + 1 })); if (mine !== my || !here()) return; sheet++;
+    if (plat.options.length < 2) { plat.replaceChildren(h("option", { value: "" }, "All consoles"), ...Object.entries(d.platforms).map(([p, c]) => h("option", { value: p }, `${p} (${c})`))); plat.value = playAt.platform; }
+    count.textContent = `${many(d.total, "game")}. ${d.browser.toLocaleString("en")} of your games play right here in the browser; the rest need an emulator on the PC or the phone.`;
+    grid.append(...d.items.map(playTile)); more.replaceChildren(d.more ? btn("Show more", load, true) : "");
+  };
+  const fresh = async () => { if (!here()) return; my++; sheet = 0; grid.replaceChildren(); more.replaceChildren(); chips.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.k === playAt.where))); await load(); };
+  plat.onchange = guard(() => { playAt.platform = plat.value; return fresh(); });
+  let t; const find = h("input", { type: "search", value: playAt.q, placeholder: "Find a game", "aria-label": "Find a game", maxlength: 60, oninput: () => { clearTimeout(t); t = setTimeout(guard(() => { playAt.q = find.value.trim(); return fresh(); }), 300); } });
+  const recent = await api("play/recent").catch(() => ({ items: [] })); if (!here()) return;
+  const carry = recent.items.length ? h("section", { class: "carry" }, h("h2", {}, "Carry on playing"), h("div", { class: "boxes strip" }, recent.items.slice(0, 12).map(playTile))) : "";
+  if (put(top("Play", "Your RomM games, played in the browser: keyboard, game controller, or touch buttons on a phone."), carry, h("div", { class: "tools" }, plat, find), chips, count, grid, more)) await fresh();
 };
 const songRow = (t, i, list) => h("li", t.disc && t.disc !== list[i - 1]?.disc ? { "data-disc": t.disc } : {}, h("button", { class: "song", "data-play": t.key, onclick: () => start(list, i) }, h("i", {}, i + 1), h("span", {}, t.title, t.by && h("small", {}, t.by))), heart("songs", t.key, t.title));
 const loved = async (put) => {

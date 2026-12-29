@@ -22,6 +22,7 @@ from .net import NetError
 from .igdb import PICTURES, Igdb
 from .radio import Radio
 from .romm import Romm
+from .play import Play
 from .walk import Walk
 from .store import Store
 from .uploads import MOST_SONG, Uploads
@@ -33,9 +34,15 @@ PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", 
          "/icon-192.png": ("icon-192.png", "image/png"), "/icon-512.png": ("icon-512.png", "image/png"),
          "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
          "/consoles/credits.md": ("consoles/CREDITS.md", "text/plain; charset=utf-8"),
+         # Play: the player has its own page, with its own rules for scripts
+         "/player": ("player.html", "text/html; charset=utf-8"), "/player.js": ("player.js", "text/javascript; charset=utf-8"), "/player.css": ("player.css", "text/css; charset=utf-8"),
          # Photos of the consoles, beside the game on the big screen
          **{f"/consoles/{p.name}": (f"consoles/{p.name}", "image/webp") for p in sorted((config.WEB / "consoles").glob("*.webp"))}}
 COOKIE = "pixeljuke"
+# The player (EmulatorJS, from RomM) builds its scripts in the browser and runs WebAssembly: only on its own page.
+# Still nothing from another address.
+PLAYER_CSP = ("default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+              "font-src 'self' data:; connect-src 'self' blob: data:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none';")
 
 
 def _years(q):
@@ -58,6 +65,7 @@ class App:
         self.boxart = BoxArt(self.library, self.romm)
         self.favsync = FavSync(self.store, self.romm)
         self.walk = Walk(self.store, data / "youtube.json")
+        self.play = Play(self.romm, self.store, data / "emu")
 
     def start(self):
         self.uploads.tidy()
@@ -108,6 +116,13 @@ class App:
         if m := re.fullmatch(r"/api/games/(\d{1,12})/walk", path):
             game = self.romm.game(int(m[1]))
             return game and {"tube": self.walk.find(game, set(self.romm.dead())), "full": self.walk.on and self.walk.rest > time.time()}
+        if path == "/api/play/games":
+            page = int(q["page"]) if re.fullmatch(r"[1-9]\d{0,4}", q.get("page", "")) else 1
+            return self.play.shelf(q.get("platform", "")[:60], q.get("q", "")[:60], page, q.get("where", ""))
+        if path == "/api/play/recent":
+            return self.play.recent()
+        if path == "/api/play/game":
+            return self.play.game(int(q["id"])) if re.fullmatch(r"[1-9]\d{0,11}", q.get("id", "")) else None
         if path == "/api/games":
             page = int(q["page"]) if re.fullmatch(r"[1-9]\d{0,4}", q.get("page", "")) else 1
             if q.get("only") in ("top", "missed"):
@@ -153,6 +168,10 @@ class App:
 
     # ... and change.
     def change(self, path, b):
+        if path == "/api/play/played":
+            return self.play.played(b.get("id"))
+        if path == "/api/play/ticket":
+            return self.play.ticket(b.get("id"))
         if path == "/api/music/scan":
             self.library.scan(deep=b.get("deep") is True)
         elif path == "/api/music/played":
@@ -279,8 +298,11 @@ class Handler(BaseHTTPRequestHandler):
                      ("X-Frame-Options", "DENY"), # The logo may be shown on a start page like Homarr
                      ("Cross-Origin-Resource-Policy", "cross-origin" if self.path.startswith("/icon") else "same-origin"),
                      ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
+                     # The player page stands alone, so a core may use threads (PSP needs them)
+                     *([("Cross-Origin-Opener-Policy", "same-origin"), ("Cross-Origin-Embedder-Policy", "require-corp")] if self.path.startswith(("/player", "/emu/")) else []),
                      # Stations live anywhere, so sound may come from anywhere. Scripts only from here.
-                     ("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; "
+                     ("Content-Security-Policy", PLAYER_CSP + f" img-src 'self' data: blob: {origin}" if self.path.startswith(("/player", "/emu/")) else
+                      "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; "
                       f"img-src 'self' {origin}{' ' + PICTURES if self.app.igdb.on else ''}; media-src http: https:; frame-src https://www.youtube-nocookie.com; "
                       "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"), *extra):
             self.send_header(k, v)
@@ -308,6 +330,28 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(part)
             except OSError:
                 pass  # one of both sides is gone
+
+    def _pipe(self, opener):
+        """A file from RomM, passed on as it comes."""
+        try:
+            r = opener()
+        except NetError as e:
+            return self._json(502, {"error": str(e)})
+        if r is None:
+            return self._json(404, {"error": "Not found."})
+        with r:
+            size = r.headers.get("Content-Length")
+            extra = [("Cache-Control", "private, no-store"), ("Accept-Ranges", "bytes")]
+            if r.headers.get("Content-Range"):
+                extra.append(("Content-Range", r.headers["Content-Range"]))
+            self._head(r.status if r.status in (200, 206) else 200, "application/octet-stream", int(size) if size and size.isdigit() else None, extra)
+            if size is None:
+                self.close_connection = True
+            try:
+                while self.command != "HEAD" and (part := r.read(1 << 16)):
+                    self.wfile.write(part)
+            except OSError:
+                self.close_connection = True
 
     def _file(self, path, kind, cache, start=0, length=None):
         try:
@@ -350,6 +394,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._file(config.WEB / PAGES[path][0], PAGES[path][1], "no-cache")
         if path == "/healthz":
             return self._json(200, {"ok": True})
+        if m := re.fullmatch(r"/media/ticket/([A-Za-z0-9_-]{20,64})(?:/[^/]{1,400})?", path):
+            gid = self.app.play.by_ticket(m[1])
+            return self._pipe(lambda: self.app.play.content(gid, self.headers.get("Range", ""))) if gid else self._json(404, {"error": "This link is too old. Press Play again."})
         signed = self.app.auth.valid(self._token())
         if path == "/api/state":
             return self._json(200, {"setup": self.app.auth.needs_setup, "signed": signed, "version": config.VERSION})
@@ -361,6 +408,19 @@ class Handler(BaseHTTPRequestHandler):
         if m := re.fullmatch(r"/media/game/([vp]\d{1,12})", path):
             found = self.app.romm.file(m[1])
             return self._file(*found, "private, max-age=3600") if found else self._json(404, {"error": "Not found."})
+        if m := re.fullmatch(r"/media/rom/([1-9]\d{0,11})/[^/]{1,400}", path):
+            return self._pipe(lambda: self.app.play.content(int(m[1]), self.headers.get("Range", "")))
+        if m := re.fullmatch(r"/media/bios/([1-9]\d{0,11})/[^/]{1,400}", path):
+            return self._pipe(lambda: self.app.play.bios_file(int(m[1])))
+        if m := re.fullmatch(r"/media/save/([1-9]\d{0,11})/(state|sram)", path):
+            found = self.app.play.save_file(int(m[1]), m[2])
+            return self._file(found, "application/octet-stream", "private, no-store") if found else self._json(404, {"error": "Not found."})
+        if m := re.fullmatch(r"/emu/(.{1,300})", path):
+            try:
+                found = self.app.play.emu(m[1])
+            except NetError as e:
+                return self._json(502, {"error": str(e)})
+            return self._file(*found, "private, max-age=604800, immutable") if found else self._json(404, {"error": "Not found."})
         if path == "/media/station":
             return self._station(urllib.parse.parse_qs(url.query, max_num_fields=2).get("url", [""])[0])
         self._answer(lambda: self.app.read(path, {k: v[0] for k, v in urllib.parse.parse_qs(url.query, max_num_fields=10).items()}))
@@ -369,12 +429,15 @@ class Handler(BaseHTTPRequestHandler):
         sizes = self.headers.get_all("Content-Length") or []
         length = int(sizes[0]) if len(sizes) == 1 and re.fullmatch(r"[0-9]{1,12}", sizes[0]) and not self.headers.get("Transfer-Encoding") else -1
         up = self.path.startswith("/api/up/file?")
+        keep = self.path.startswith("/api/play/save?")
         # Another site cannot send this header, so it cannot press buttons in your name.
-        if not 0 <= length <= (MOST_SONG if up else 16384) or self.headers.get("X-Pixeljuke") != "1" or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+        if not 0 <= length <= (MOST_SONG if up else 96 << 20 if keep else 16384) or self.headers.get("X-Pixeljuke") != "1" or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
             self.close_connection = True
             return self._json(400, {"error": "Bad request."})
         if up:
             return self._upload(length)
+        if keep:
+            return self._keep(length)
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
@@ -405,6 +468,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(401, {"error": "Sign in first."})
         q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, max_num_fields=4).items()}
         self._answer(lambda: self.app.uploads.file(q.get("album"), q.get("name", ""), length, self.rfile) or {"ok": True})
+
+    def _keep(self, length):
+        self.close_connection = True  # a refused save may still be on its way
+        if not self.app.auth.valid(self._token()):
+            return self._json(401, {"error": "Sign in first."})
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, max_num_fields=4).items()}
+        gid = int(q["id"]) if re.fullmatch(r"[1-9]\d{0,11}", q.get("id", "")) else 0
+        self._answer(lambda: self.app.play.keep(gid, q.get("kind", ""), length, self.rfile))
 
     def _sign(self, token, age=DAYS * 86400):
         self._json(200, {"ok": True}, [("Set-Cookie", f"{COOKIE}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict" + ("; Secure" if self.secure else ""))])

@@ -69,7 +69,7 @@ class App:
 
     def start(self):
         self.uploads.tidy()
-        for job in (self.library.loop, self.free.loop, self.romm.loop, self.igdb.loop, self.favsync.loop):
+        for job in (self.library.loop, self.free.loop, self.romm.loop, self.igdb.loop, self.favsync.loop, self.play.loop):
             threading.Thread(target=job, daemon=True).start()
 
     # What a signed-in person may read ...
@@ -331,6 +331,13 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass  # one of both sides is gone
 
+    def _rom(self, gid):
+        """A game file: from RomM as it comes, or an arcade .7z made a .zip here."""
+        local = self.app.play.local(gid)
+        if local:
+            return self._file(local, "application/zip", "private, no-store")
+        return self._pipe(lambda: self.app.play.content(gid, self.headers.get("Range", "")))
+
     def _pipe(self, opener):
         """A file from RomM, passed on as it comes."""
         try:
@@ -409,7 +416,10 @@ class Handler(BaseHTTPRequestHandler):
             found = self.app.romm.file(m[1])
             return self._file(*found, "private, max-age=3600") if found else self._json(404, {"error": "Not found."})
         if m := re.fullmatch(r"/media/rom/([1-9]\d{0,11})/[^/]{1,400}", path):
-            return self._pipe(lambda: self.app.play.content(int(m[1]), self.headers.get("Range", "")))
+            return self._rom(int(m[1]))
+        # An arcade set beside the game (its parent, the Neo Geo BIOS): the player fetches it by its bare name
+        if (m := re.fullmatch(r"/([a-z0-9_]{1,40}\.zip)", path)) and (gid := self.app.play.by_file(m[1])):
+            return self._rom(gid)
         if m := re.fullmatch(r"/media/bios/([1-9]\d{0,11})/[^/]{1,400}", path):
             return self._pipe(lambda: self.app.play.bios_file(int(m[1])))
         if m := re.fullmatch(r"/media/save/([1-9]\d{0,11})/(state|sram)", path):

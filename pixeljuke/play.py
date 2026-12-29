@@ -3,6 +3,8 @@
 The browser never talks to RomM: the game file and the player's own files come through here,
 so the RomM token stays on this server and the page needs nothing from another address."""
 
+import json
+import lzma
 import os
 import re
 import secrets
@@ -10,6 +12,7 @@ import threading
 import time
 import urllib.parse
 
+from .arcade import Sets, list_7z, list_zip, unpack_7z
 from .library import natural
 from .net import NetError, fetch, fetch_json
 
@@ -31,6 +34,9 @@ BIOS = {"neogeoaes": ["neogeo.zip"], "mame": ["neogeo.zip"], "arcade": ["neogeo.
 RETROBAT = {"ngc": "gamecube", "wii": "wii", "ps2": "ps2", "dc": "dreamcast", "naomi": "naomi", "3ds": "3ds", "n3ds": "3ds", "wiiu": "wiiu", "switch": "switch",
             "neo-geo-cd": "neogeocd", "openbor": "openbor", "psp": "psp", "saturn": "saturn"}
 TICKET = 1800
+REPACKS = 60
+ARCADE = {"neogeoaes", "neogeomvs", "arcade", "mame", "cps1", "cps2", "cps3"}
+ARCADE_CORES = {"fbneo", "mame2003_plus", "mame2003", "mame2010", "fbalpha2012_cps1", "fbalpha2012_cps2"}
 
 
 class Play:
@@ -38,7 +44,15 @@ class Play:
         self.romm, self.store, self.folder = romm, store, folder
         self.lock = threading.Lock()  # one download of a player file at a time
         self.names = {}  # the file name of each game RomM told us about
-        self.bios, self.pbp = {}, {}  # firmware RomM offered, by its number: (file name, game)
+        self.bios, self.pbp = {}, {}
+        # Arcade games: the set each file is, and the files handed out under their short names
+        self.sets, self.arc, self.byfile, self.known = Sets(folder), {}, {}, {}
+        self.repack, self.packing = folder.with_name("repack"), threading.Lock()
+        self.arcfile, self.quiet = folder / "arcade-sets.json", False
+        try:
+            self.arc = {int(k): v for k, v in json.loads(self.arcfile.read_text("utf-8")).items()}
+        except (OSError, ValueError):
+            pass
         self.tickets = {}  # one-time links for the computer helper: ticket -> (game, until)
         self.saves = folder.with_name("saves")
 
@@ -49,11 +63,15 @@ class Play:
             raise NetError("Connect RomM first: Play uses its games.")
         return conf
 
+    def here(self, g):
+        """Plays in the browser: a player for it, and for arcade games a set FinalBurn Neo or MAME can take."""
+        return bool(g.get("core")) and (self.arc.get(g["id"]) or {}).get("ok", True)
+
     def _out(self, g):
         base = self.romm.url
         full = lambda p: f"{base}/{p}" if p else None  # noqa: E731
         return {"id": g["id"], "name": g["name"], "platform": g["platform"], "year": g["year"], "score": g["score"], "size": g["size"],
-                "small": full(g.get("small") or g.get("cover")), "cover": full(g.get("cover")), "where": "browser" if g.get("core") else "device",
+                "small": full(g.get("small") or g.get("cover")), "cover": full(g.get("cover")), "where": "browser" if self.here(g) else "device",
                 "app": NATIVE.get(g.get("slug") or "", "an emulator on your device"), "link": f"{base}/rom/{g['id']}"}
 
     def shelf(self, platform, words, page, where, size=60):
@@ -64,9 +82,9 @@ class Play:
         for g in lib:
             count[g["platform"]] = count.get(g["platform"], 0) + 1
         rows = [g for g in lib if (not platform or g["platform"] == platform) and all(w in g["name"].casefold() for w in words)
-                and (where != "browser" or g.get("core")) and (where != "device" or not g.get("core"))]
+                and (where != "browser" or self.here(g)) and (where != "device" or not self.here(g))]
         rows.sort(key=lambda g: (-self.romm._rank(g), natural(g["name"])) if not words else natural(g["name"]))
-        return {"total": len(rows), "more": len(rows) > page * size, "platforms": dict(sorted(count.items())), "browser": sum(1 for g in lib if g.get("core")),
+        return {"total": len(rows), "more": len(rows) > page * size, "platforms": dict(sorted(count.items())), "browser": sum(1 for g in lib if self.here(g)),
                 "items": [self._out(g) for g in rows[(page - 1) * size:page * size]]}
 
     def recent(self):
@@ -106,9 +124,168 @@ class Play:
         # A PlayStation game packed for the PSP (an EBOOT .pbp): the PSP player can't run those, the PlayStation one can
         if core == "ppsspp" and name.lower().endswith(".pbp") and not many and self._ps1(gid):
             core, slug = "pcsx_rearmed", "psx"
-        bios = self._bios(conf, r.get("platform_id"), slug, gid) if core else None
-        return {**self._out(g), "core": core, "file": file, "rom": f"/media/rom/{gid}/{urllib.parse.quote(file)}", "bios": bios,
+        arc, parent, plain, why = None, None, False, None
+        if slug in ARCADE and core in ARCADE_CORES and not many:
+            arc = self._arcade(gid, name, r.get("fs_size_bytes"))
+            if arc.get("neo"):
+                core, why = None, "neo"
+            elif arc.get("set"):
+                # FinalBurn Neo knows it: it goes there under its short name, with its parent and BIOS beside it
+                core, file = "fbneo", arc["set"] + ".zip"  # a .7z is made a .zip: see local()
+                self.byfile[file] = gid
+                parent = self._beside(arc["parent"], g["platform"]) if arc.get("needs") else None
+                if arc.get("needs") and not parent:
+                    core, why = None, "parent"
+            elif core == "fbneo":  # FinalBurn Neo would only say "romset unknown"
+                core, why = None, "unknown"
+        if arc is not None:
+            ok = why is None
+            if arc.get("ok", True) != ok:
+                arc["ok"] = ok
+                self._keep_arc()
+        if core and arc and arc.get("set"):
+            bios, plain = self._beside(self.sets.bios_of(arc["set"]), g["platform"]), True
+        else:
+            bios = self._bios(conf, r.get("platform_id"), slug, gid) if core else None
+        return {**self._out(g), "core": core, "why": why, "set": (arc or {}).get("set"), "need": (arc or {}).get("parent"), "parent": parent, "plain": plain, "file": file, "rom": f"/media/rom/{gid}/{urllib.parse.quote(file)}", "bios": bios,
                 "saves": self.saved(gid), "system": RETROBAT.get(g.get("slug") or "")}
+
+    def _arcade(self, gid, name, size):
+        """Which arcade set a file is, read from the list at its end (a few kilobytes)."""
+        if gid in self.arc:
+            return self.arc[gid]
+        if not isinstance(size, int) or size < 32:
+            return {}
+        def read(a, n):
+            r = self.content(gid, f"bytes={a}-{a + n - 1}")
+            try:
+                return r.read(n) if r else b""
+            finally:
+                r and r.close()
+        found = {}
+        try:
+            if name.lower().endswith(".7z"):
+                have, names = list_7z(read, size), []
+            elif name.lower().endswith(".zip"):
+                have, names = list_zip(read, size)
+            else:
+                return {}
+            if len(names) == 1 and names[0].lower().endswith(".neo"):
+                found = {"neo": True, "ok": False}
+            else:
+                stem = os.path.splitext(name)[0]
+                s, needs = self.sets.find(have, stem)
+                if s:
+                    found = {"set": s, "needs": needs, "parent": self.sets.sets[s].get("p")}
+                    self.known.setdefault(s, gid)
+        except (NetError, OSError, ValueError, KeyError, IndexError, AssertionError, lzma.LZMAError):
+            return {}
+        self.arc[gid] = found
+        self._keep_arc()
+        return found
+
+    def _keep_arc(self):
+        if self.quiet:
+            return
+        try:
+            part = self.arcfile.with_suffix(".part")
+            self.arcfile.parent.mkdir(parents=True, exist_ok=True)
+            part.write_text(json.dumps(self.arc, separators=(",", ":")), "utf-8")
+            os.replace(part, self.arcfile)
+        except OSError:
+            pass
+
+    def loop(self):
+        time.sleep(180)  # after the library is in
+        while True:
+            try:
+                self.warm()
+            except (NetError, OSError, ValueError):
+                pass
+            time.sleep(6 * 3600)
+
+    def warm(self):
+        """Looks at every arcade game once, so the Play page says which ones play here before you click."""
+        with self.romm.lock:
+            todo = [g for g in self.romm.lib if g.get("slug") in ARCADE and g.get("core") in ARCADE_CORES and g["id"] not in self.arc]
+        self.quiet = True
+        try:
+            self._warm(todo)
+        finally:
+            self.quiet = False
+        self._keep_arc()
+
+    def _warm(self, todo):
+        for g in todo:
+            fs = g.get("fs") or ""
+            if not self._url().get("url") or not fs:
+                return
+            self.names.setdefault(g["id"], fs)
+            arc = self._arcade(g["id"], fs, g.get("size"))
+            if arc.get("set") and arc.get("needs") and not self._beside(arc["parent"], g["platform"]):
+                arc["ok"] = False
+            elif not arc.get("set") and g.get("core") == "fbneo" and g["id"] in self.arc:
+                arc["ok"] = False
+
+    def _beside(self, set_name, platform=""):
+        """A parent or BIOS set the player needs next to the game, as the name it is fetched by."""
+        if not set_name:
+            return None
+        gid = self.known.get(set_name)
+        if not gid:
+            with self.romm.lock:
+                found = [g for g in self.romm.lib if g.get("fs") in (set_name + ".zip", set_name + ".7z")]
+            # The same name can be a newer MAME version of the set in another folder: take the one that is this set
+            for g in sorted(found, key=lambda g: g.get("platform") != platform):
+                if (self.sets.sets.get(set_name) or {}).get("bios") or self._arcade(g["id"], g["fs"], g.get("size")).get("set") == set_name:
+                    gid = g["id"]
+                    break
+        if not gid:
+            return None
+        self.byfile[set_name + ".zip"] = gid
+        return set_name + ".zip"
+
+    def by_file(self, file):
+        return self.byfile.get(file)
+
+    def local(self, gid):
+        """An arcade .7z, made a .zip here once (the player's FinalBurn Neo reads only zips). None for every other file."""
+        g = self._find(gid) or {}
+        name = self.names.get(gid) or g.get("fs") or ""
+        if not name.lower().endswith(".7z") or not (self.arc.get(gid) or {}).get("set"):
+            return None
+        out = self.repack / f"{gid}.zip"
+        with self.packing:
+            if out.is_file():
+                os.utime(out)
+                return out
+            self.repack.mkdir(parents=True, exist_ok=True)
+            whole = self.repack / f"{gid}.7z.part"
+            try:
+                r = self.content(gid, "")
+                if not r:
+                    return None
+                with r, open(whole, "wb") as f:
+                    while chunk := r.read(1 << 20):
+                        f.write(chunk)
+                size = whole.stat().st_size
+                with open(whole, "rb") as src:
+                    def read(a, n):
+                        src.seek(a)
+                        return src.read(n)
+                    part = out.with_suffix(".part")
+                    unpack_7z(read, size, part)
+                os.replace(part, out)
+            except (NetError, OSError, ValueError, lzma.LZMAError):
+                out.with_suffix(".part").unlink(missing_ok=True)
+                return None
+            finally:
+                whole.unlink(missing_ok=True)
+            # Keep the last REPACKS of them
+            kept = sorted(self.repack.glob("*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)
+            for old in kept[REPACKS:]:
+                old.unlink(missing_ok=True)
+            return out
 
     def _ps1(self, gid):
         """Whether a .pbp holds a PlayStation disc: its PSAR part then starts with PSISOIMG or PSTITLEIMG."""
@@ -215,7 +392,7 @@ class Play:
         if not self._find(gid):
             return None
         home = urllib.parse.urlsplit(conf["url"])[:2]
-        name = self.names.get(gid) or (self.game(gid) or {}) and self.names.get(gid)
+        name = self.names.get(gid) or (self._find(gid) or {}).get("fs") or (self.game(gid) or {}) and self.names.get(gid)
         if not name:
             return None
         head = {"Authorization": f"Bearer {conf['token']}"}

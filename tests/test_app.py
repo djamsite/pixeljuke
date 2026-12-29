@@ -9,6 +9,7 @@ import tempfile
 import urllib.parse
 import threading
 import unittest
+import zlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
@@ -1078,3 +1079,48 @@ class PlayPageTest(unittest.TestCase):
             self.assertTrue(self.play._ps1(5))
         with mock.patch.object(self.play, "content", opener(psp)):
             self.assertFalse(self.play._ps1(6))
+
+
+class ArcadeTest(unittest.TestCase):
+    """Arcade sets: what is in a zip or 7z, read from its end, and which set that is."""
+    SEVEN = ("N3q8ryccAARtMZK/lgAAAAAAAAAgAAAAAAAAAK9NzGrgC8sAKl0APG/7v/6jsV7l+D+yqiZV+GghCW1tEdBs5GzhrD+7aWY7XlIlS7/0yAOcAAAAgTMHrg/RHxk0oJCgd17FQBig4/FI"
+             "giQf16uL+rD/4RppMqNMovnYncL66j4fsxuGPEMQFnTdtdSSZhYOOwC6xa0XOpsXd4ZDchIcLBsZGwk6jJdfsbteMNiVqu+78RFrXQAXBjIBCWQABwsBAAEjAwEBBV0AEAAADHYKAeKvYPMAAA==")
+
+    def setUp(self):
+        from pixeljuke import arcade
+        self.a = arcade
+
+    def test_zip_list_from_its_end(self):
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("x-p1.p1", b"one")
+            z.writestr("x-c1.c1", b"two" * 1000)
+        data = buf.getvalue()
+        have, names = self.a.list_zip(lambda a, n: data[a:a + n], len(data))
+        self.assertEqual(names, ["x-p1.p1", "x-c1.c1"])
+        self.assertEqual(have, {"%08x" % zlib.crc32(b"one"), "%08x" % zlib.crc32(b"two" * 1000)})
+
+    def test_7z_list_and_made_a_zip(self):
+        import base64, zipfile
+        data = base64.b64decode(self.SEVEN)
+        read = lambda a, n: data[a:a + n]
+        self.assertEqual(self.a.list_7z(read, len(data)), {"3e279d09", "98ee17e7"})
+        out = pathlib.Path(tempfile.mkdtemp()) / "t.zip"
+        self.a.unpack_7z(read, len(data), out)
+        with zipfile.ZipFile(out) as z:
+            self.assertEqual(sorted(z.namelist()), ["a-c1.c1", "a-p1.p1"])
+            self.assertEqual(z.read("a-p1.p1"), b"hello arcade rom one")
+            self.assertEqual(z.read("a-c1.c1"), b"x" * 3000)
+
+    def test_set_found_by_its_own_files(self):
+        s = self.a.Sets(pathlib.Path(tempfile.mkdtemp()))
+        sets = {"neogeo": {"p": None, "b": None, "bios": True, "r": [["b1", 1, 0]]},
+                "game": {"p": None, "b": "neogeo", "bios": False, "r": [["g1", 1, 0], ["g2", 1, 0], ["b1", 1, 1]]},
+                "gamea": {"p": "game", "b": None, "bios": False, "r": [["a1", 1, 0], ["g2", 1, 1], ["b1", 1, 1]]}}
+        s.file.write_text(json.dumps(sets))
+        self.assertEqual(s.find({"g1", "g2"}), ("game", False))
+        self.assertEqual(s.find({"a1"}), ("gamea", True))  # a clone, its parent's files not in it
+        self.assertEqual(s.find({"a1", "g2"}), ("gamea", False))
+        self.assertEqual(s.find({"zz"}), (None, False))
+        self.assertEqual(s.bios_of("gamea"), "neogeo")

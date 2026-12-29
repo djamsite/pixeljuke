@@ -113,7 +113,7 @@ class Romm:
             score = votes = 0
         return {"id": r["id"], "votes": votes, "name": text(r.get("name") or r.get("fs_name_no_ext")), "platform": text(r.get("platform_display_name"), 60) or "Other",
                 "slug": text(r.get("platform_slug"), 60), "year": year, "score": score, "small": _path(r.get("path_cover_small")), "cover": _path(r.get("path_cover_large")),
-                "size": r.get("fs_size_bytes") if isinstance(r.get("fs_size_bytes"), int) else 0}
+                "size": r.get("fs_size_bytes") if isinstance(r.get("fs_size_bytes"), int) else 0, "fs": text(r.get("fs_name"), 300)}
 
     def _ask(self, url, token, offset, limit):
         # Only this one server gets the token, also when it answers with a redirect.

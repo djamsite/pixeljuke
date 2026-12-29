@@ -71,10 +71,15 @@ const start = async () => {
   const g = (game = await r.json().catch(() => ({})));
   if (!r.ok) return note("This game can't start", g.error || "RomM didn't answer.");
   document.title = g.name + " · Pixeljuke Play"; $("name").textContent = g.name; $("where").textContent = [g.platform, g.year].filter(Boolean).join(", ");
+  if (g.why === "neo") return note("This file is for MiSTer or NeoSD", `${g.name} is a .neo file, made for MiSTer and NeoSD hardware. The arcade players in a browser (and RomM's) need the arcade set of the game, a zip named like samsho5.zip. Add that to RomM and it plays here.`, link(g.link, "Open in RomM", true));
+  if (g.why === "unknown") return note("FinalBurn Neo doesn't know this file", `What is in ${g.file} is no arcade set FinalBurn Neo 1.0.0.03 knows: an older dump, a hack, or a set from another MAME version. With the matching set in RomM, it plays here.`, link(g.link, "Open in RomM", true));
+  if (g.why === "parent") return note("Part of this game is missing", `This is ${g.set}, a version of ${g.need}. It needs files from ${g.need}.zip, and RomM has no ${g.need}.zip that fits FinalBurn Neo 1.0.0.03. Add that set to RomM and it plays here.`, link(g.link, "Open in RomM", true));
   if (!g.core) return devicePage(g);
   post("/api/play/played", { id: g.id }).catch(() => {});
   Object.assign(window, {
-    EJS_player: "#game", EJS_core: g.core, EJS_gameUrl: g.rom, EJS_gameName: g.name, EJS_gameID: g.id, EJS_pathtodata: "/emu/", EJS_biosUrl: g.bios || "",
+    EJS_player: "#game", EJS_core: g.core, EJS_gameUrl: g.rom, EJS_gameName: g.name, EJS_gameID: g.id, EJS_pathtodata: "/emu/", EJS_biosUrl: g.bios || "", EJS_gameParentUrl: g.parent || "",
+    // Arcade sets go beside the game whole, as the zip FinalBurn Neo looks for
+    EJS_dontExtractBIOS: !!g.plain,
     EJS_startOnLoaded: true, EJS_color: "#ffb03a", EJS_backgroundColor: "#000000", EJS_language: "en-US", EJS_disableAutoLang: true, EJS_alignStartButton: "center",
     // Only PSP needs threads, and those need this page to stand alone (it does: see the headers)
     EJS_threads: g.core === "ppsspp" && self.crossOriginIsolated,

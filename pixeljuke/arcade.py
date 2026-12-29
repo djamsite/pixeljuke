@@ -2,18 +2,25 @@
 We look at what is in the file (the names and checksums at its end, a few kilobytes) and find the
 set in FinalBurn Neo's own list. The player then gets the file under the short name."""
 
+import io
 import json
 import lzma
 import os
 import struct
 import threading
+import time
 import xml.etree.ElementTree as ET
 
 from .net import NetError, fetch
 
-# The list of the FinalBurn Neo the player carries (EmulatorJS 4.2: FinalBurn Neo 1.0.0.03)
-DATS = "https://raw.githubusercontent.com/libretro/FBNeo/master/dats/FinalBurn%20Neo%20(ClrMame%20Pro%20XML,%20{}%20only).dat"
+# The list of the very FinalBurn Neo the player carries: EmulatorJS 4.2 has FinalBurn Neo 1.0.0.03, build dedd04f.
+# (The newest list also has games that build can't run yet.)
+BUILD = "dedd04f"
+DATS = "https://raw.githubusercontent.com/libretro/FBNeo/" + BUILD + "/dats/FinalBurn%20Neo%20(ClrMame%20Pro%20XML,%20{}%20only).dat"
 KINDS = ("Neogeo", "Arcade")
+FBNEO = [DATS.format(k) for k in KINDS]
+# MAME 2003-Plus, the other arcade player: its own list says which games work ("preliminary" ones don't)
+MAME2003 = ["https://raw.githubusercontent.com/libretro/mame2003-plus-libretro/master/metadata/mame2003-plus.xml"]
 GITHUB = "https://raw.githubusercontent.com/libretro/FBNeo/"
 TAIL = 1 << 16  # the end of a zip, where its list of files is
 MOST_LIST = 4 << 20
@@ -274,11 +281,33 @@ def list_zip(read, total):
     return out, names
 
 
-class Sets:
-    """FinalBurn Neo's sets, fetched once from its own list and kept in data/emu."""
+def _games(whole):
+    for _, g in ET.iterparse(io.BytesIO(whole), events=("end",)):
+        if g.tag == "game":
+            yield _, g
 
-    def __init__(self, folder):
-        self.file = folder / "fbneo-sets.json"
+
+def _whole(url, tries=3):
+    """A list, all of it: a cut-off answer is tried again, and never half used."""
+    for n in range(tries):
+        try:
+            with fetch(url, lambda u: u.startswith("https://raw.githubusercontent.com/libretro/"), timeout=90, outside=True) as r:
+                want = int(r.headers.get("Content-Length") or 0)
+                body = r.read(64 << 20)
+            if not want or len(body) == want:
+                return body
+        except (NetError, OSError):
+            if n == tries - 1:
+                raise
+        time.sleep(2 + 3 * n)
+    raise NetError("The list came cut off.")
+
+
+class Sets:
+    """An arcade player's sets, fetched once from its own list and kept in data/emu."""
+
+    def __init__(self, folder, name=f"fbneo-sets-{BUILD}", urls=None):
+        self.file, self.urls = folder / f"{name}.json", urls or FBNEO
         self.lock = threading.Lock()
         self.sets = None
         self.crc = None
@@ -291,15 +320,22 @@ class Sets:
                 sets = json.loads(self.file.read_text("utf-8"))
             except (OSError, ValueError):
                 sets = {}
-                for kind in KINDS:
-                    with fetch(DATS.format(kind), lambda u: u.startswith(GITHUB), timeout=60, outside=True) as r:
-                        for _, g in ET.iterparse(r, events=("end",)):
+                for url in self.urls:
+                    whole, before = _whole(url), len(sets)
+                    try:
+                        for _, g in _games(whole):
                             if g.tag != "game":
                                 continue
                             roms = [[x.get("crc").lower(), int(x.get("size") or 0), 1 if x.get("merge") else 0] for x in g.iter("rom") if x.get("crc")]
+                            drv = g.find("driver")
                             sets[g.get("name")] = {"p": g.get("cloneof"), "b": g.get("romof") if g.get("romof") != g.get("cloneof") else None,
-                                                   "bios": g.get("isbios") == "yes", "r": roms}
+                                                   "bios": g.get("isbios") == "yes" or g.get("runnable") == "no", "r": roms,
+                                                   "bad": drv is not None and drv.get("status") == "preliminary"}
                             g.clear()
+                    except ET.ParseError:
+                        # The MAME 2003-Plus list comes cut off in its last game: what came before is good
+                        if len(sets) - before < 1000:
+                            raise
                 self.file.parent.mkdir(parents=True, exist_ok=True)
                 part = self.file.with_suffix(".part")
                 part.write_text(json.dumps(sets, separators=(",", ":")), "utf-8")
@@ -312,9 +348,18 @@ class Sets:
 
     def bios_of(self, name):
         """The BIOS set a game needs, through its parent: neogeo for all Neo Geo games."""
+        self._load()
         s = self.sets.get(name) or {}
         b = s.get("b") or (self.sets.get(s.get("p")) or {}).get("b")
         return b if b and (self.sets.get(b) or {}).get("bios") else None
+
+    def is_bios(self, name):
+        self._load()
+        return bool((self.sets.get(name) or {}).get("bios"))
+
+    def info(self, name):
+        self._load()
+        return self.sets.get(name) or {}
 
     def find(self, have, stem=""):
         """The set these checksums are: (name, needs its parent's file too)."""

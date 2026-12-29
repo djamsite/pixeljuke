@@ -1124,3 +1124,10 @@ class ArcadeTest(unittest.TestCase):
         self.assertEqual(s.find({"a1", "g2"}), ("gamea", False))
         self.assertEqual(s.find({"zz"}), (None, False))
         self.assertEqual(s.bios_of("gamea"), "neogeo")
+
+    def test_sets_load_when_first_asked(self):
+        s = self.a.Sets(pathlib.Path(tempfile.mkdtemp()))
+        s.file.write_text(json.dumps({"neogeo": {"p": None, "b": None, "bios": True, "r": []}, "g": {"p": None, "b": "neogeo", "bios": False, "r": []}}))
+        self.assertTrue(Sets_fresh := s.is_bios("neogeo"))
+        s2 = self.a.Sets(s.file.parent)
+        self.assertEqual(s2.bios_of("g"), "neogeo")  # after a restart, before any find()

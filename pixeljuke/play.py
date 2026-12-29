@@ -12,7 +12,7 @@ import threading
 import time
 import urllib.parse
 
-from .arcade import Sets, list_7z, list_zip, unpack_7z
+from .arcade import MAME2003, Sets, list_7z, list_zip, unpack_7z
 from .library import natural
 from .net import NetError, fetch, fetch_json
 
@@ -35,6 +35,7 @@ RETROBAT = {"ngc": "gamecube", "wii": "wii", "ps2": "ps2", "dc": "dreamcast", "n
             "neo-geo-cd": "neogeocd", "openbor": "openbor", "psp": "psp", "saturn": "saturn"}
 TICKET = 1800
 REPACKS = 60
+NEEDS_BIOS = {"segacd"}  # the player shows nothing without it
 ARCADE = {"neogeoaes", "neogeomvs", "arcade", "mame", "cps1", "cps2", "cps3"}
 ARCADE_CORES = {"fbneo", "mame2003_plus", "mame2003", "mame2010", "fbalpha2012_cps1", "fbalpha2012_cps2"}
 
@@ -44,11 +45,13 @@ class Play:
         self.romm, self.store, self.folder = romm, store, folder
         self.lock = threading.Lock()  # one download of a player file at a time
         self.names = {}  # the file name of each game RomM told us about
-        self.bios, self.pbp = {}, {}
+        self.bios, self.pbp, self.has_bios = {}, {}, {}
         # Arcade games: the set each file is, and the files handed out under their short names
         self.sets, self.arc, self.byfile, self.known = Sets(folder), {}, {}, {}
+        self.mame = Sets(folder, "mame2003plus-sets", MAME2003)
         self.repack, self.packing = folder.with_name("repack"), threading.Lock()
-        self.arcfile, self.quiet = folder / "arcade-sets.json", False
+        from .arcade import BUILD
+        self.arcfile, self.quiet = folder / f"arcade-sets-{BUILD}-2.json", False
         try:
             self.arc = {int(k): v for k, v in json.loads(self.arcfile.read_text("utf-8")).items()}
         except (OSError, ValueError):
@@ -65,6 +68,8 @@ class Play:
 
     def here(self, g):
         """Plays in the browser: a player for it, and for arcade games a set FinalBurn Neo or MAME can take."""
+        if g.get("slug") in NEEDS_BIOS and not self.has_bios.get(g.get("slug")):
+            return False
         return bool(g.get("core")) and (self.arc.get(g["id"]) or {}).get("ok", True)
 
     def _out(self, g):
@@ -126,31 +131,41 @@ class Play:
             core, slug = "pcsx_rearmed", "psx"
         arc, parent, plain, why = None, None, False, None
         if slug in ARCADE and core in ARCADE_CORES and not many:
-            arc = self._arcade(gid, name, r.get("fs_size_bytes"))
+            arc = self._arcade(gid, name, r.get("fs_size_bytes"), core != "fbneo")
             if arc.get("neo"):
                 core, why = None, "neo"
             elif arc.get("set"):
-                # FinalBurn Neo knows it: it goes there under its short name, with its parent and BIOS beside it
-                core, file = "fbneo", arc["set"] + ".zip"  # a .7z is made a .zip: see local()
+                # A player knows it: it goes there under its short name, with its parent and BIOS beside it
+                core, file = arc.get("core", "fbneo"), arc["set"] + ".zip"  # a .7z is made a .zip: see local()
                 self.byfile[file] = gid
-                parent = self._beside(arc["parent"], g["platform"]) if arc.get("needs") else None
+                parent = self._beside(arc["parent"], g["platform"], arc) if arc.get("needs") else None
                 if arc.get("needs") and not parent:
                     core, why = None, "parent"
-            elif core == "fbneo":  # FinalBurn Neo would only say "romset unknown"
+                elif arc.get("bad"):
+                    core, why = None, "bad"
+            elif gid in self.arc:  # looked at, and no player knows it: it would only say "romset unknown"
                 core, why = None, "unknown"
+            # (not looked at: a list could not be read just now; the game goes as it is, as before)
         if arc is not None:
             ok = why is None
             if arc.get("ok", True) != ok:
                 arc["ok"] = ok
                 self._keep_arc()
         if core and arc and arc.get("set"):
-            bios, plain = self._beside(self.sets.bios_of(arc["set"]), g["platform"]), True
+            bios, plain = self._beside(self._sets(arc).bios_of(arc["set"]), g["platform"], arc), True
         else:
             bios = self._bios(conf, r.get("platform_id"), slug, gid) if core else None
+            if slug in NEEDS_BIOS:
+                self.has_bios[slug] = bool(bios)
+                if not bios:
+                    core, why = None, "bios"
         return {**self._out(g), "core": core, "why": why, "set": (arc or {}).get("set"), "need": (arc or {}).get("parent"), "parent": parent, "plain": plain, "file": file, "rom": f"/media/rom/{gid}/{urllib.parse.quote(file)}", "bios": bios,
                 "saves": self.saved(gid), "system": RETROBAT.get(g.get("slug") or "")}
 
-    def _arcade(self, gid, name, size):
+    def _sets(self, arc):
+        return self.mame if arc.get("core") == "mame2003_plus" else self.sets
+
+    def _arcade(self, gid, name, size, mame=False):
         """Which arcade set a file is, read from the list at its end (a few kilobytes)."""
         if gid in self.arc:
             return self.arc[gid]
@@ -176,10 +191,18 @@ class Play:
                 stem = os.path.splitext(name)[0]
                 s, needs = self.sets.find(have, stem)
                 if s:
-                    found = {"set": s, "needs": needs, "parent": self.sets.sets[s].get("p")}
+                    found = {"set": s, "needs": needs, "parent": self.sets.info(s).get("p")}
                     self.known.setdefault(s, gid)
-        except (NetError, OSError, ValueError, KeyError, IndexError, AssertionError, lzma.LZMAError):
-            return {}
+                elif mame:  # not one FinalBurn Neo knows: perhaps MAME 2003-Plus does
+                    s, needs = self.mame.find(have, stem)
+                    if s:
+                        info = self.mame.info(s)
+                        found = {"set": s, "needs": needs, "parent": info.get("p"), "core": "mame2003_plus", "bad": bool(info.get("bad"))}
+                        if info.get("bad"):
+                            found["ok"] = False
+                        self.known.setdefault("m:" + s, gid)
+        except (NetError, OSError, ValueError, KeyError, IndexError, AssertionError, lzma.LZMAError, SyntaxError):
+            return {}  # ParseError is a SyntaxError; not kept, so it is tried again
         self.arc[gid] = found
         self._keep_arc()
         return found
@@ -221,23 +244,25 @@ class Play:
             if not self._url().get("url") or not fs:
                 return
             self.names.setdefault(g["id"], fs)
-            arc = self._arcade(g["id"], fs, g.get("size"))
-            if arc.get("set") and arc.get("needs") and not self._beside(arc["parent"], g["platform"]):
+            arc = self._arcade(g["id"], fs, g.get("size"), g.get("core") != "fbneo")
+            if arc.get("set") and arc.get("needs") and not self._beside(arc["parent"], g["platform"], arc):
                 arc["ok"] = False
-            elif not arc.get("set") and g.get("core") == "fbneo" and g["id"] in self.arc:
+            elif not arc.get("set") and g["id"] in self.arc:
                 arc["ok"] = False
 
-    def _beside(self, set_name, platform=""):
+    def _beside(self, set_name, platform="", arc=None):
         """A parent or BIOS set the player needs next to the game, as the name it is fetched by."""
         if not set_name:
             return None
-        gid = self.known.get(set_name)
+        sets, key = self._sets(arc or {}), ("m:" if (arc or {}).get("core") == "mame2003_plus" else "") + (set_name or "")
+        gid = self.known.get(key)
         if not gid:
             with self.romm.lock:
                 found = [g for g in self.romm.lib if g.get("fs") in (set_name + ".zip", set_name + ".7z")]
             # The same name can be a newer MAME version of the set in another folder: take the one that is this set
             for g in sorted(found, key=lambda g: g.get("platform") != platform):
-                if (self.sets.sets.get(set_name) or {}).get("bios") or self._arcade(g["id"], g["fs"], g.get("size")).get("set") == set_name:
+                other = self._arcade(g["id"], g["fs"], g.get("size"), True) if not sets.is_bios(set_name) else {}
+                if sets.is_bios(set_name) or (other.get("set") == set_name and other.get("core", "fbneo") == (arc or {}).get("core", "fbneo")):
                     gid = g["id"]
                     break
         if not gid:

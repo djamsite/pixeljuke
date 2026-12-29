@@ -72,7 +72,9 @@ const start = async () => {
   if (!r.ok) return note("This game can't start", g.error || "RomM didn't answer.");
   document.title = g.name + " · Pixeljuke Play"; $("name").textContent = g.name; $("where").textContent = [g.platform, g.year].filter(Boolean).join(", ");
   if (g.why === "neo") return note("This file is for MiSTer or NeoSD", `${g.name} is a .neo file, made for MiSTer and NeoSD hardware. The arcade players in a browser (and RomM's) need the arcade set of the game, a zip named like samsho5.zip. Add that to RomM and it plays here.`, link(g.link, "Open in RomM", true));
-  if (g.why === "unknown") return note("FinalBurn Neo doesn't know this file", `What is in ${g.file} is no arcade set FinalBurn Neo 1.0.0.03 knows: an older dump, a hack, or a set from another MAME version. With the matching set in RomM, it plays here.`, link(g.link, "Open in RomM", true));
+  if (g.why === "bios") return note(`${g.platform} needs its BIOS`, `${g.platform} games start only with the console's own BIOS file (for Sega CD: bios_CD_U.bin, bios_CD_E.bin or bios_CD_J.bin). Add it in RomM under the console's BIOS, and give Pixeljuke's RomM token the firmware.read right.`, link(g.link, "Open in RomM", true));
+  if (g.why === "bad") return note("Not working in this player yet", `${g.name} (${g.set}) is marked "not working" by MAME 2003-Plus, the arcade player in the browser. RetroBat on a computer, with a newer MAME, can play it.`, link(g.link, "Open in RomM", true));
+  if (g.why === "unknown") return note("The arcade players don't know this file", `What is in ${g.file} is no arcade set FinalBurn Neo 1.0.0.03 or MAME 2003-Plus knows: an older dump, a hack, or a set from another MAME version. With the matching set in RomM, it plays here.`, link(g.link, "Open in RomM", true));
   if (g.why === "parent") return note("Part of this game is missing", `This is ${g.set}, a version of ${g.need}. It needs files from ${g.need}.zip, and RomM has no ${g.need}.zip that fits FinalBurn Neo 1.0.0.03. Add that set to RomM and it plays here.`, link(g.link, "Open in RomM", true));
   if (!g.core) return devicePage(g);
   post("/api/play/played", { id: g.id }).catch(() => {});

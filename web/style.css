@@ -245,3 +245,6 @@ body.boxing #tube{filter:brightness(.3);transition:filter .35s}
 .bigset pre.cmd{white-space:pre-wrap;word-break:break-all;background:#0006;border-radius:8px;padding:8px 10px;font-size:13px;margin:6px 0}
 #boxpop .cube{cursor:pointer}#boxpop .bhint{position:fixed;left:50%;bottom:3vh;transform:translateX(-50%);margin:0;font-size:13px;color:#fffc;background:#000a;padding:4px 12px;border-radius:8px;opacity:0;transition:opacity .3s .5s;pointer-events:none}#boxpop.on .bhint{opacity:1}#shot{z-index:70}
 .boxes,.boxes.strip{align-items:start}
+
+/* seven pages: the windows are smaller, so all of them fit the stick's curve */
+.ol:has(.tight){gap:2px}.ol button.tight{height:22.3px;font-size:12px;gap:5px;padding:0 7px!important;border-radius:4px}.ol button.tight svg.i{width:13px;height:13px}

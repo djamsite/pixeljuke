@@ -74,12 +74,16 @@ const lamps = (el, i, n) => { const m = n > 12 ? 0 : n; if (el.children.length !
 // Builds everything once. `on` says what happens, the answer has one function to show each value.
 export const controls = (left, right, names, icons, on) => {
   document.body.prepend(raw(DEFS));
-  const src = stick("Source", 94, "ps", 32, [24, 17, 10], "y", on.source);
-  // Five windows, like Picture: with more names they roll past, the chosen one in the middle
-  let srcAt = 0; const many = names.length > 5, srcNear = (d) => (srcAt + d + names.length) % names.length;
-  const rows = (many ? [-2, -1, 0, 1, 2] : names.map((_, i) => i)).map((d, i) => h("button", { type: "button", role: "radio", class: "r" + (many ? 2 - Math.abs(d) : Math.min(i, names.length - 1 - i)), onclick: () => on.sourceAt(many ? srcNear(d) : i) }, ...(many ? [] : [icon(icons[i]), names[i]])));
+  const src = stick("Source", 94, "ps", 32, [24, 17, 10], "y", on.source), rows = names.map((t, i) => h("button", { type: "button", role: "radio", class: "r" + Math.min(i, names.length - 1 - i), onclick: () => on.sourceAt(i) }, icon(icons[i]), t));
   // A line from the stick to each name
-  const lines = (on) => raw(`<svg class="ways" viewBox="0 0 212 170" aria-hidden="true">${["M74 41L79 22", "M91 58L97 52", "M98 85H105", "M91 112L97 118", "M74 129L79 148"].map((d, i) => `<path d="${d}"${i === on ? ' class="on"' : ""}/>`).join("")}</svg>`), srcL = lines(), ways = [...srcL.querySelectorAll("path")];
+  // More than five names: smaller windows, each set on the same curve round the stick, with its own line
+  const tight = names.length > 5, step = 170 / names.length, mid = (names.length - 1) / 2, bend = (k) => Math.round(28 * (1 - ((k - mid) / (mid + 0.6)) ** 2));
+  const curve = () => raw(`<svg class="ways" viewBox="0 0 212 170" aria-hidden="true">${names.map((_, k) => {
+    const y = step * (k + 0.5), ey = y + (85 - y) * 0.1, ex = 79 + bend(k), dx = ex - 46, dy = ey - 85, l = Math.hypot(dx, dy);
+    return `<path d="M${(46 + (dx * 52) / l).toFixed(1)} ${(85 + (dy * 52) / l).toFixed(1)}L${ex} ${ey.toFixed(1)}"/>`;
+  }).join("")}</svg>`);
+  if (tight) rows.forEach((b, k) => { b.className = "tight"; b.style.marginLeft = bend(k) + "px"; });
+  const lines = (on) => raw(`<svg class="ways" viewBox="0 0 212 170" aria-hidden="true">${["M74 41L79 22", "M91 58L97 52", "M98 85H105", "M91 112L97 118", "M74 129L79 148"].map((d, i) => `<path d="${d}"${i === on ? ' class="on"' : ""}/>`).join("")}</svg>`), srcL = tight ? curve() : lines(), ways = [...srcL.querySelectorAll("path")];
   const con = cross("Console", 86, on.console), conN = h("div", { class: "nm" }, "Console"), conV = h("div", { class: "vl" }), conL = h("div", { class: "lamps" });
   // Picture has more names than windows: five show, they roll past and the chosen one stays in the middle
   let pics = [], picAt = 0; const pict = stick("Picture", 94, "py", 28, [17], "xy", on.picture), near = (d) => (picAt + d + pics.length) % pics.length;
@@ -105,13 +109,7 @@ export const controls = (left, right, names, icons, on) => {
   right.append(h("div", { class: "dn" }, picO, h("div", { class: "post" }, pict, h("div", { class: "nm" }, "Picture"))), clu);
   wear(localStorage.theme);
   return {
-    source(i) {
-      if (many) {
-        const step = (i - srcAt + names.length) % names.length; srcAt = Math.max(0, i);
-        rows.forEach((b, x) => { const n = srcNear(x - 2); b.replaceChildren(icon(icons[n]), names[n]); b.setAttribute("aria-checked", x === 2); b.setAttribute("aria-label", names[n]); ways[x]?.classList.toggle("on", x === 2); if (step && !calm) b.animate([{ transform: `translateY(${step <= names.length / 2 ? 14 : -14}px)`, opacity: 0.4 }, {}], 170); });
-      } else rows.forEach((b, x) => { b.setAttribute("aria-checked", x === i); ways[x]?.classList.toggle("on", x === i); });
-      tell(src, names[i] ?? "", i, names.length);
-    },
+    source(i) { rows.forEach((b, x) => { b.setAttribute("aria-checked", x === i); ways[x]?.classList.toggle("on", x === i); }); tell(src, names[i] ?? "", i, names.length); },
     console(word, list, i) { conN.textContent = word; con.disabled = list.length < 2; con.parentNode.classList.toggle("idle", con.disabled); conV.textContent = con.disabled ? "Not used here" : list[i]; lamps(conL, i, con.disabled ? 0 : list.length); con.setAttribute("aria-label", word); tell(con, list[i] ?? "", i, list.length); },
     order(text) { ord.disabled = !text; ordL.classList.toggle("idle", !text); ordN.textContent = text || ""; ord.setAttribute("aria-label", text ? "Order: " + text : "Order"); },
     picture(list, i) {

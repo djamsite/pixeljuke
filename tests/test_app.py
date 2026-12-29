@@ -1062,3 +1062,19 @@ class PlayPageTest(unittest.TestCase):
             self.assertIsNone(self.play._bios(conf, 4, "nds", 1))  # two files, none known: none
         with mock.patch.object(self.mod, "fetch_json", side_effect=self.mod.NetError("403")):
             self.assertIsNone(self.play._bios(conf, 4, "psx", 1))
+
+    def test_ps1_pbp_goes_to_the_playstation_player(self):
+        import struct
+        from unittest import mock
+        head = b"\0PBP" + b"\0" * 32 + struct.pack("<I", 100)
+        def opener(body):
+            def content(gid, rng):
+                a, b = map(int, rng[6:].split("-"))
+                r = io.BytesIO(body[a:b + 1]); return r
+            return content
+        ps1 = head + b"\0" * 60 + b"PSISOIMG0000" + b"\0" * 20
+        psp = head + b"\0" * 60 + b"\0PSAR" + b"\0" * 27
+        with mock.patch.object(self.play, "content", opener(ps1)):
+            self.assertTrue(self.play._ps1(5))
+        with mock.patch.object(self.play, "content", opener(psp)):
+            self.assertFalse(self.play._ps1(6))

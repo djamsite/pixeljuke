@@ -38,7 +38,7 @@ class Play:
         self.romm, self.store, self.folder = romm, store, folder
         self.lock = threading.Lock()  # one download of a player file at a time
         self.names = {}  # the file name of each game RomM told us about
-        self.bios = {}  # firmware RomM offered, by its number: (file name, game)
+        self.bios, self.pbp = {}, {}  # firmware RomM offered, by its number: (file name, game)
         self.tickets = {}  # one-time links for the computer helper: ticket -> (game, until)
         self.saves = folder.with_name("saves")
 
@@ -102,9 +102,30 @@ class Play:
         many = bool(r.get("has_multiple_files")) or len(files) > 1
         self.names[gid] = name
         file = name + ".zip" if many and not name.lower().endswith(".zip") else name
-        bios = self._bios(conf, r.get("platform_id"), g.get("slug") or "", gid) if g.get("core") else None
-        return {**self._out(g), "core": g.get("core"), "file": file, "rom": f"/media/rom/{gid}/{urllib.parse.quote(file)}", "bios": bios,
+        core, slug = g.get("core"), g.get("slug") or ""
+        # A PlayStation game packed for the PSP (an EBOOT .pbp): the PSP player can't run those, the PlayStation one can
+        if core == "ppsspp" and name.lower().endswith(".pbp") and not many and self._ps1(gid):
+            core, slug = "pcsx_rearmed", "psx"
+        bios = self._bios(conf, r.get("platform_id"), slug, gid) if core else None
+        return {**self._out(g), "core": core, "file": file, "rom": f"/media/rom/{gid}/{urllib.parse.quote(file)}", "bios": bios,
                 "saves": self.saved(gid), "system": RETROBAT.get(g.get("slug") or "")}
+
+    def _ps1(self, gid):
+        """Whether a .pbp holds a PlayStation disc: its PSAR part then starts with PSISOIMG or PSTITLEIMG."""
+        if gid not in self.pbp:
+            def part(a, b):
+                r = self.content(gid, f"bytes={a}-{b}")
+                try:
+                    return r.read(b - a + 1) if r else b""
+                finally:
+                    r and r.close()
+            try:
+                head = part(0, 39)
+                at = int.from_bytes(head[36:40], "little") if head[:4] == b"\0PBP" and len(head) == 40 else 0
+                self.pbp[gid] = bool(at) and part(at, at + 11).startswith((b"PSISOIMG", b"PSTITLEIMG"))
+            except (NetError, OSError):
+                return False
+        return self.pbp[gid]
 
     def _bios(self, conf, pid, slug, gid):
         """The BIOS file for the console, when RomM has one and the token may read it. Otherwise the player goes without."""

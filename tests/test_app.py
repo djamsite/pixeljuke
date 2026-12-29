@@ -1131,3 +1131,75 @@ class ArcadeTest(unittest.TestCase):
         self.assertTrue(Sets_fresh := s.is_bios("neogeo"))
         s2 = self.a.Sets(s.file.parent)
         self.assertEqual(s2.bios_of("g"), "neogeo")  # after a restart, before any find()
+
+
+class LoreTest(unittest.TestCase):
+    def setUp(self):
+        from pixeljuke import lore
+        self.mod = lore
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        romm = mock.Mock()
+        romm.lock = threading.Lock()
+        romm.lib = [{"id": 7, "name": "Zelda", "platform": "SNES", "year": 1991, "cover": None}]
+        romm.store.get.return_value = None  # RomM not asked: no manual
+        self.lore = lore.Lore(romm, self.dir)
+
+    def test_wiki_pages_lose_scripts_and_keep_words(self):
+        out = self.mod.clean('<p onclick="x()">Go <a href="/wiki/Zelda/1">on</a></p><script>alert(1)</script><style>b{}</style>'
+                             '<img src="/images/a.png" onerror="x()"><a href="javascript:x()">bad</a><iframe src="https://e.vil"></iframe>', "https://strategywiki.org/wiki/")
+        self.assertNotIn("script", out)
+        self.assertNotIn("onclick", out)
+        self.assertNotIn("onerror", out)
+        self.assertNotIn("javascript", out)
+        self.assertNotIn("iframe", out)
+        self.assertIn('href="https://strategywiki.org/wiki/Zelda/1"', out)
+        self.assertIn('src="https://strategywiki.org/images/a.png"', out)
+        self.assertIn("Go ", out)
+
+    def test_files_must_be_what_they_say(self):
+        with self.assertRaises(self.mod.NetError):
+            self.lore.add_file(7, "guide.pdf", 10, io.BytesIO(b"<html>evil"))
+        with self.assertRaises(self.mod.NetError):
+            self.lore.add_file(7, "x.exe", 4, io.BytesIO(b"MZ.."))
+        with self.assertRaises(self.mod.NetError):
+            self.lore.add_file(99, "a.txt", 2, io.BytesIO(b"hi"))
+        it = self.lore.add_file(7, "Notes.txt", 5, io.BytesIO(b"hello"))
+        path, kind = self.lore.file(7, it["id"])
+        self.assertEqual((path.read_bytes(), kind), (b"hello", "text/plain; charset=utf-8"))
+        self.assertEqual(self.lore.game(7)["items"][0]["title"], "Notes")
+        self.assertEqual(self.lore.remove(7, it["id"]), {"ok": True})
+        self.assertIsNone(self.lore.file(7, it["id"]))
+        self.assertIsNone(self.lore.file(7, "../../etc"))
+
+    def test_comic_pages_in_order(self):
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for n in ("p10.png", "p2.png", "p1.png", "notes.txt"):
+                z.writestr(n, b"\x89PNG" + n.encode())
+        data = buf.getvalue()
+        it = self.lore.add_file(7, "Comic.cbz", len(data), io.BytesIO(data))
+        self.assertEqual(self.lore.comic(7, it["id"]), {"pages": 3})
+        kind, path, n = self.lore.file(7, it["id"], "1")
+        self.assertEqual(self.lore.comic_page(path, n)[0], b"\x89PNGp2.png")
+
+    def test_sheet_becomes_a_page(self):
+        import zipfile
+        buf = io.BytesIO()
+        main = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("xl/workbook.xml", f'<workbook {main}><sheets><sheet name="Items"/></sheets></workbook>')
+            z.writestr("xl/sharedStrings.xml", f'<sst {main}><si><t>Sword &lt;b&gt;</t></si></sst>')
+            z.writestr("xl/worksheets/sheet1.xml", f'<worksheet {main}><sheetData><row><c t="s"><v>0</v></c><c><v>42</v></c></row></sheetData></worksheet>')
+        data = buf.getvalue()
+        it = self.lore.add_file(7, "Items.xlsx", len(data), io.BytesIO(data))
+        page, kind = self.lore.file(7, it["id"])
+        body = page.read_text("utf-8")
+        self.assertIn("<td>Sword &lt;b&gt;</td><td>42</td>", body)
+        self.assertIn("<h2>Items</h2>", body)
+
+    def test_links_must_be_web_addresses(self):
+        with self.assertRaises(self.mod.NetError):
+            self.lore.add_link(7, "javascript:alert(1)", "x")
+        it = self.lore.add_link(7, "https://www.vgmaps.com/Atlas/SuperNES/", "")
+        self.assertEqual(it["title"], "www.vgmaps.com")

@@ -204,6 +204,17 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Server https://your-pixelj
 
 "Play on this PC" then gives the helper a link that works for 30 minutes and only for that game. The helper downloads the game once (to `%LOCALAPPDATA%\Pixeljuke\games`) and starts it in RetroBat. It takes games only from the address it was installed for, and needs no administrator. `install.ps1 -Remove` takes it away again.
 
+## Lore
+
+Each game has a Lore page (the Lore button on its card, on the back of its box, and in the player): what there is to read about it, in one place.
+
+- **The manual.** When RomM has the game's manual (it gets them from ScreenScraper), it opens right on the page.
+- **Walkthroughs and wikis.** Lore looks the game up on StrategyWiki and Wikipedia. "Keep" saves the page, and on StrategyWiki every chapter of a walkthrough with it, as one guide to read any time. Their text is free to share (CC BY-SA); the source stays named at the end of each guide.
+- **Find more.** GameFAQs, Neoseeker, Zelda Dungeon and VGMaps don't allow programs to copy their guides, so Lore doesn't: it opens a search for the game there. Save a guide you like (Ctrl+S, or print it to PDF) and add the file.
+- **Your own files and links.** TXT, HTML, PDF, CBZ (comics, read page by page), XLSX (shown as tables) and pictures, up to 300 MB a file; and links to wikis, maps or videos. They are kept in `data/lore`.
+
+Pages kept from a wiki and HTML files you add are shown in a closed frame: no scripts run in them, and they can only show pictures from the wikis.
+
 ## Top 100 and missed games
 
 With your own free key for [IGDB](https://www.igdb.com), the Games page gets two more shelves. "Top 100" shows the games of each console with the most votes on IGDB and marks the ones you have. "Missed" shows well known games that you do not have, with their trailers. Settings tells you how to get the key; RomM uses the same one. The lists are read again once a day.

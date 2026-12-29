@@ -70,7 +70,7 @@ const start = async () => {
   if (r.status === 401) { location.href = "/"; return; }
   const g = (game = await r.json().catch(() => ({})));
   if (!r.ok) return note("This game can't start", g.error || "RomM didn't answer.");
-  document.title = g.name + " · Pixeljuke Play"; $("name").textContent = g.name; $("where").textContent = [g.platform, g.year].filter(Boolean).join(", ");
+  document.title = g.name + " · Pixeljuke Play"; $("name").textContent = g.name; $("where").textContent = [g.platform, g.year].filter(Boolean).join(", "); $("lore").href = "/lore?id=" + g.id; $("lore").hidden = false;
   if (g.why === "neo") return note("This file is for MiSTer or NeoSD", `${g.name} is a .neo file, made for MiSTer and NeoSD hardware. The arcade players in a browser (and RomM's) need the arcade set of the game, a zip named like samsho5.zip. Add that to RomM and it plays here.`, link(g.link, "Open in RomM", true));
   if (g.why === "bios") return note(`${g.platform} needs its BIOS`, `${g.platform} games start only with the console's own BIOS file (for Sega CD: bios_CD_U.bin, bios_CD_E.bin or bios_CD_J.bin). Add it in RomM under the console's BIOS, and give Pixeljuke's RomM token the firmware.read right.`, link(g.link, "Open in RomM", true));
   if (g.why === "bad") return note("Not working in this player yet", `${g.name} (${g.set}) is marked "not working" by MAME 2003-Plus, the arcade player in the browser. RetroBat on a computer, with a newer MAME, can play it.`, link(g.link, "Open in RomM", true));

@@ -22,6 +22,7 @@ from .net import NetError
 from .igdb import PICTURES, Igdb
 from .radio import Radio
 from .romm import Romm
+from .lore import Lore
 from .play import Play
 from .walk import Walk
 from .store import Store
@@ -35,12 +36,17 @@ PAGES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", 
          "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
          "/consoles/credits.md": ("consoles/CREDITS.md", "text/plain; charset=utf-8"),
          # Play: the player has its own page, with its own rules for scripts
+         "/lore": ("lore.html", "text/html; charset=utf-8"), "/lore.js": ("lore.js", "text/javascript; charset=utf-8"), "/lore.css": ("lore.css", "text/css; charset=utf-8"),
          "/player": ("player.html", "text/html; charset=utf-8"), "/player.js": ("player.js", "text/javascript; charset=utf-8"), "/player.css": ("player.css", "text/css; charset=utf-8"),
          # Photos of the consoles, beside the game on the big screen
          **{f"/consoles/{p.name}": (f"consoles/{p.name}", "image/webp") for p in sorted((config.WEB / "consoles").glob("*.webp"))}}
 COOKIE = "pixeljuke"
 # The player (EmulatorJS, from RomM) builds its scripts in the browser and runs WebAssembly: only on its own page.
 # Still nothing from another address.
+# Lore shows its pages and files in a frame of its own; a page kept from a wiki may show the wiki's pictures, nothing more
+FRAMES_LORE = "'self'"
+LORE_FILE_CSP = ("default-src 'none'; img-src 'self' data: https://strategywiki.org https://*.strategywiki.org https://cdn.wikimg.net https://upload.wikimedia.org; "
+                 "style-src 'unsafe-inline'; frame-ancestors 'self'")
 PLAYER_CSP = ("default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
               "font-src 'self' data:; connect-src 'self' blob: data:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none';")
 
@@ -66,6 +72,7 @@ class App:
         self.favsync = FavSync(self.store, self.romm)
         self.walk = Walk(self.store, data / "youtube.json")
         self.play = Play(self.romm, self.store, data / "emu")
+        self.lore = Lore(self.romm, data / "lore")
 
     def start(self):
         self.uploads.tidy()
@@ -123,6 +130,11 @@ class App:
             return self.play.recent()
         if path == "/api/play/game":
             return self.play.game(int(q["id"])) if re.fullmatch(r"[1-9]\d{0,11}", q.get("id", "")) else None
+        if path in ("/api/lore/game", "/api/lore/found", "/api/lore/comic"):
+            if not re.fullmatch(r"[1-9]\d{0,11}", q.get("id", "")):
+                return None
+            gid = int(q["id"])
+            return self.lore.game(gid) if path == "/api/lore/game" else self.lore.found(gid) if path == "/api/lore/found" else self.lore.comic(gid, q.get("item", ""))
         if path == "/api/games":
             page = int(q["page"]) if re.fullmatch(r"[1-9]\d{0,4}", q.get("page", "")) else 1
             if q.get("only") in ("top", "missed"):
@@ -168,6 +180,14 @@ class App:
 
     # ... and change.
     def change(self, path, b):
+        if path.startswith("/api/lore/"):
+            gid = b.get("id") if isinstance(b.get("id"), int) and 0 < b["id"] < 10**12 else 0
+            if path == "/api/lore/keep":
+                return self.lore.keep_wiki(gid, b.get("site"), b.get("title"))
+            if path == "/api/lore/link":
+                return self.lore.add_link(gid, b.get("url"), b.get("title"))
+            if path == "/api/lore/remove":
+                return self.lore.remove(gid, b.get("item"))
         if path == "/api/play/played":
             return self.play.played(b.get("id"))
         if path == "/api/play/ticket":
@@ -293,17 +313,19 @@ class Handler(BaseHTTPRequestHandler):
         if romm and self.secure and config.ROMM_HTTPS:
             romm = config.ROMM_HTTPS
         origin = "://".join(urllib.parse.urlsplit(romm)[:2]) if romm else ""
+        inside = self.path.startswith(("/media/lore/", "/media/manual/"))  # shown inside the Lore page
         self.send_response(code)
         for k, v in (("Content-Type", kind), *([("Connection", "close")] if self.close_connection else []), *([("Content-Length", str(length))] if length is not None else []), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "same-origin"),
-                     ("X-Frame-Options", "DENY"), # The logo may be shown on a start page like Homarr
+                     ("X-Frame-Options", "SAMEORIGIN" if inside else "DENY"), # The logo may be shown on a start page like Homarr
                      ("Cross-Origin-Resource-Policy", "cross-origin" if self.path.startswith("/icon") else "same-origin"),
                      ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
                      # The player page stands alone, so a core may use threads (PSP needs them)
                      *([("Cross-Origin-Opener-Policy", "same-origin"), ("Cross-Origin-Embedder-Policy", "require-corp")] if self.path.startswith(("/player", "/emu/")) else []),
                      # Stations live anywhere, so sound may come from anywhere. Scripts only from here.
-                     ("Content-Security-Policy", PLAYER_CSP + f" img-src 'self' data: blob: {origin}" if self.path.startswith(("/player", "/emu/")) else
+                     ("Content-Security-Policy", LORE_FILE_CSP + ("" if kind.startswith("application/pdf") else "; sandbox allow-popups allow-popups-to-escape-sandbox") if inside else
+                      PLAYER_CSP + f" img-src 'self' data: blob: {origin}" if self.path.startswith(("/player", "/emu/")) else
                       "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; "
-                      f"img-src 'self' {origin}{' ' + PICTURES if self.app.igdb.on else ''}; media-src http: https:; frame-src https://www.youtube-nocookie.com; "
+                      f"img-src 'self' {origin}{' ' + PICTURES if self.app.igdb.on else ''}; media-src http: https:; frame-src {FRAMES_LORE if self.path.startswith('/lore') else 'https://www.youtube-nocookie.com'}; "
                       "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"), *extra):
             self.send_header(k, v)
         self.end_headers()
@@ -338,7 +360,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._file(local, "application/zip", "private, no-store")
         return self._pipe(lambda: self.app.play.content(gid, self.headers.get("Range", "")))
 
-    def _pipe(self, opener):
+    def _pipe(self, opener, kind="application/octet-stream"):
         """A file from RomM, passed on as it comes."""
         try:
             r = opener()
@@ -351,7 +373,7 @@ class Handler(BaseHTTPRequestHandler):
             extra = [("Cache-Control", "private, no-store"), ("Accept-Ranges", "bytes")]
             if r.headers.get("Content-Range"):
                 extra.append(("Content-Range", r.headers["Content-Range"]))
-            self._head(r.status if r.status in (200, 206) else 200, "application/octet-stream", int(size) if size and size.isdigit() else None, extra)
+            self._head(r.status if r.status in (200, 206) else 200, kind, int(size) if size and size.isdigit() else None, extra)
             if size is None:
                 self.close_connection = True
             try:
@@ -420,6 +442,19 @@ class Handler(BaseHTTPRequestHandler):
         # An arcade set beside the game (its parent, the Neo Geo BIOS): the player fetches it by its bare name
         if (m := re.fullmatch(r"/([a-z0-9_]{1,40}\.zip)", path)) and (gid := self.app.play.by_file(m[1])):
             return self._rom(gid)
+        if m := re.fullmatch(r"/media/manual/([1-9]\d{0,11})\.pdf", path):
+            return self._pipe(lambda: self.app.lore.manual_file(int(m[1])), "application/pdf")
+        if m := re.fullmatch(r"/media/lore/([1-9]\d{0,11})/([0-9a-f]{12})(?:/(\d{1,5}))?", path):
+            found = self.app.lore.file(int(m[1]), m[2], m[3] or "")
+            if not found:
+                return self._json(404, {"error": "Not found."})
+            if found[0] == "cbz":
+                page = self.app.lore.comic_page(found[1], found[2])
+                if not page:
+                    return self._json(404, {"error": "Not found."})
+                self._head(200, page[1], len(page[0]), [("Cache-Control", "private, max-age=86400")])
+                return None if self.command == "HEAD" else self.wfile.write(page[0])
+            return self._file(found[0], found[1], "private, no-store")
         if m := re.fullmatch(r"/media/bios/([1-9]\d{0,11})/[^/]{1,400}", path):
             return self._pipe(lambda: self.app.play.bios_file(int(m[1])))
         if m := re.fullmatch(r"/media/save/([1-9]\d{0,11})/(state|sram)", path):
@@ -440,14 +475,17 @@ class Handler(BaseHTTPRequestHandler):
         length = int(sizes[0]) if len(sizes) == 1 and re.fullmatch(r"[0-9]{1,12}", sizes[0]) and not self.headers.get("Transfer-Encoding") else -1
         up = self.path.startswith("/api/up/file?")
         keep = self.path.startswith("/api/play/save?")
+        lore = self.path.startswith("/api/lore/file?")
         # Another site cannot send this header, so it cannot press buttons in your name.
-        if not 0 <= length <= (MOST_SONG if up else 96 << 20 if keep else 16384) or self.headers.get("X-Pixeljuke") != "1" or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+        if not 0 <= length <= (MOST_SONG if up else 96 << 20 if keep else 300 << 20 if lore else 16384) or self.headers.get("X-Pixeljuke") != "1" or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
             self.close_connection = True
             return self._json(400, {"error": "Bad request."})
         if up:
             return self._upload(length)
         if keep:
             return self._keep(length)
+        if lore:
+            return self._lore(length)
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
@@ -486,6 +524,14 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, max_num_fields=4).items()}
         gid = int(q["id"]) if re.fullmatch(r"[1-9]\d{0,11}", q.get("id", "")) else 0
         self._answer(lambda: self.app.play.keep(gid, q.get("kind", ""), length, self.rfile))
+
+    def _lore(self, length):
+        self.close_connection = True
+        if not self.app.auth.valid(self._token()):
+            return self._json(401, {"error": "Sign in first."})
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, max_num_fields=4).items()}
+        gid = int(q["id"]) if re.fullmatch(r"[1-9]\d{0,11}", q.get("id", "")) else 0
+        self._answer(lambda: self.app.lore.add_file(gid, q.get("name", ""), length, self.rfile))
 
     def _sign(self, token, age=DAYS * 86400):
         self._json(200, {"ok": True}, [("Set-Cookie", f"{COOKIE}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict" + ("; Secure" if self.secure else ""))])

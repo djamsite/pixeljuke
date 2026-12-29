@@ -360,7 +360,7 @@ const boxPop = (g, from) => {
   const front = h("div", { class: "face front" }, src ? h("img", { src, alt: "" }) : pattern(g.name));
   const facts = h("dl", {}), shots = h("div", { class: "bshots" }), about = h("p", {}, g.about || "");
   const back = h("div", { class: "face back" }, h("div", { class: "bscroll" }, h("h3", {}, g.name), h("div", { class: "bsub" }, [g.platform, g.year].filter(Boolean).join(" \u00b7 ")), about, shots, facts),
-    h("div", { class: "bbar" }, playLink(g) || "", g.link ? h("a", { class: "btn plain", href: g.link, target: "_blank", rel: "noopener noreferrer" }, g.id > 0 ? "Open in RomM" : "Open in IGDB") : ""));
+    h("div", { class: "bbar" }, playLink(g) || "", g.id > 0 ? h("a", { class: "btn plain", href: "/lore?id=" + g.id }, "Lore") : "", g.link ? h("a", { class: "btn plain", href: g.link, target: "_blank", rel: "noopener noreferrer" }, g.id > 0 ? "Open in RomM" : "Open in IGDB") : ""));
   const cube = h("div", { class: "cube", title: "Click to turn it round, click again to put it away" }, front, back), fly = h("div", { class: "fly" }, cube);
   // Buttons, links, pictures and the story's scroll keep their own clicks
   cube.onclick = (e) => { if (e.target.closest("a,button,.bshots img") || window.getSelection()?.toString()) return; if (el.classList.contains("back")) bye(); else el.classList.add("back"); };

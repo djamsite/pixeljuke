@@ -15,14 +15,31 @@ const mark = (row) => { document.querySelectorAll(".it.on").forEach((r) => r.cla
 const frame = (src, title) => view(el("iframe", { src, title, referrerPolicy: "no-referrer" }));
 
 // Pictures in a row, with arrows: the pictures you added, or the pages of a comic
-const pictures = (srcs, name) => {
-  let i = 0;
+const pictures = (srcs, name, from = 0) => {
+  let i = from;
   const img = el("img", { alt: name }), count = el("span", { className: "count" });
   const go = (d) => { i = Math.max(0, Math.min(srcs.length - 1, i + d)); img.src = srcs[i]; count.textContent = `${i + 1} of ${srcs.length}`; };
   view(el("div", { className: "pics" }, img, srcs.length > 1 && el("button", { className: "nav prev", ariaLabel: "Previous page", textContent: "‹", onclick: () => go(-1) }),
     srcs.length > 1 && el("button", { className: "nav next", ariaLabel: "Next page", textContent: "›", onclick: () => go(1) }), count));
   keys = (e) => { if (e.key === "ArrowRight" || e.key === "PageDown") go(1); else if (e.key === "ArrowLeft" || e.key === "PageUp") go(-1); else return; e.preventDefault(); };
   addEventListener("keydown", keys); go(0);
+  if (facts?.shots === srcs) $("view").querySelector(".pics").append(el("button", { className: "nav back", ariaLabel: "Back to About", textContent: "✕", onclick: () => aboutView(onItem) }));
+};
+
+// About: the story, the facts and the pictures Pixeljuke already has from RomM (IGDB and ScreenScraper)
+let facts = null;
+const some = (a) => (Array.isArray(a) ? a.join(", ") : a || "");
+const aboutView = (row) => {
+  mark(row);
+  const f = facts || {}, shots = f.shots || [];
+  const rows = [["Made by", some(f.dev)], ["Published by", some(f.pub)], ["Kind", some(f.kind)], ["World", some(f.world)], ["Players", f.players], ["Age", some(f.age)], ["Series", some(f.series)], ["Also on", some(f.also)],
+    ["Released", f.date ? new Date(f.date + "T00:00:00Z").toLocaleDateString("en-IE", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : ""]].filter(([, v]) => v);
+  view(el("article", { className: "about" }, f.art ? el("img", { className: "art", src: f.art, alt: "" }) : null, el("h1", { textContent: game.name }),
+    el("p", { className: "sub", textContent: [game.platform, game.year].filter(Boolean).join(", ") }),
+    f.about ? el("p", { textContent: f.about }) : el("p", { className: "soft", textContent: "RomM has no story for this game." }),
+    rows.length ? el("dl", {}, rows.flatMap(([a, b]) => [el("dt", { textContent: a }), el("dd", { textContent: b })])) : null,
+    shots.length ? el("div", { className: "shots" }, shots.map((u, n) => el("img", { src: u, alt: `Picture ${n + 1}`, tabIndex: 0, onclick: () => pictures(shots, game.name, n), onkeydown: (e) => { if (e.key === "Enter") pictures(shots, game.name, n); } }))) : null));
+  $("view").querySelectorAll("img").forEach((i) => (i.onerror = () => i.remove()));
 };
 
 const openItem = async (it, row) => {
@@ -73,6 +90,23 @@ const foundRows = () => {
   });
 };
 
+// What fits the game for sure (the same name) is kept by itself, once: so Lore fills itself in.
+// What you remove stays removed: each page is kept by itself only one time.
+const norm = (s) => s.toLowerCase().replace(/\(.*?\)|\[.*?\]/g, "").replace(/[^a-z0-9]/g, "");
+const autoKeep = async () => {
+  const key = norm(game.name), tried = JSON.parse(localStorage["lore-auto"] || "{}"), mine = tried[id] || [];
+  const sure = found.filter((f) => f.sure || norm(f.title) === key);
+  const pick = ["strategywiki", "wikipedia"].map((s) => sure.find((f) => f.site === s)).filter(Boolean);
+  for (const f of pick) {
+    const site = f.site === "strategywiki" ? "StrategyWiki" : "Wikipedia", tag = f.site + ":" + f.title;
+    if (mine.includes(tag) || game.items.some((i) => i.kind === "wiki" && i.site === site && norm(i.title.split("/")[0]) === norm(f.title))) continue;
+    mine.push(tag); tried[id] = mine; localStorage["lore-auto"] = JSON.stringify(tried);
+    toast(`Getting the ${site} page...`);
+    const r = await post("/api/lore/keep", { id, site: f.site, title: f.title }), it = await r.json().catch(() => ({}));
+    if (r.ok) { game.items.push(it); draw(); toast(`Kept for you: ${it.title} from ${site}${it.pages > 1 ? `, ${it.pages} pages` : ""}.`); }
+  }
+};
+
 // Files come in one by one, as they are
 const upload = async (files) => {
   for (const f of files) {
@@ -99,14 +133,18 @@ const draw = () => {
   const kept = game.items.filter((i) => i.kind !== "link"), links = game.items.filter((i) => i.kind === "link");
   const manual = game.manual && el("div", { className: "it" }, el("button", { className: "open", type: "button", onclick: (e) => { mark(e.currentTarget.parentElement); frame(game.manual, "Manual"); } }, el("span", { className: "t", textContent: "The game's manual" }), el("small", { textContent: "PDF, from RomM" })),
     el("a", { className: "x", href: game.manual, target: "_blank", title: "Open on its own", ariaLabel: "Open the manual on its own", textContent: "↗" }));
+  const guide = game.items.some((i) => i.kind === "wiki" && i.site === "StrategyWiki") || game.items.some((i) => i.kind === "file");
+  const findMore = [el("p", { className: "soft", textContent: "These sites don't let programs copy their guides. Open the guide, save it (Ctrl+S, or print it to PDF), then add the file here." }),
+    game.find.map(([name, url]) => el("div", { className: "it" }, el("a", { className: "open", href: url, target: "_blank", rel: "noopener noreferrer" }, el("span", { className: "t", textContent: "↗ " + name }), el("small", { textContent: "search for this game" }))))];
+  const aboutRow = el("div", { className: "it" }, el("button", { className: "open", type: "button", onclick: (e) => aboutView(e.currentTarget.parentElement) }, el("span", { className: "t", textContent: "About the game" }), el("small", { textContent: "story, facts and pictures" })));
   $("side").replaceChildren(...[
+    el("h2", { textContent: "About" }), aboutRow,
     el("h2", { textContent: "Manual" }), manual || el("p", { className: "soft", textContent: "RomM has no manual for this game." }),
     el("h2", { textContent: "Kept here" }), kept.length ? kept.map(row) : el("p", { className: "soft", textContent: "Nothing yet. Keep a walkthrough below, or add your own files." }),
     links.length ? [el("h2", { textContent: "Links" }), links.map(row)] : null,
     el("h2", { textContent: "Walkthroughs and wikis" }), foundRows(),
-    el("h2", { textContent: "Find more" }),
-    el("p", { className: "soft", textContent: "These sites don't let programs copy their guides. Open the guide, save it (Ctrl+S, or print it to PDF), then add the file here." }),
-    game.find.map(([name, url]) => el("div", { className: "it" }, el("a", { className: "open", href: url, target: "_blank", rel: "noopener noreferrer" }, el("span", { className: "t", textContent: "↗ " + name }), el("small", { textContent: "search for this game" })))),
+    guide ? el("details", { className: "more" }, el("summary", { textContent: "Find more on other sites" }), ...findMore.flat())
+      : [el("h2", { textContent: "No walkthrough yet: find one" }), findMore],
     el("h2", { textContent: "Add your own" }), adder()].flat(3).filter(Boolean));
 };
 
@@ -119,10 +157,12 @@ const start = async () => {
   document.title = game.name + " · Pixeljuke Lore"; $("name").textContent = game.name; $("where").textContent = [game.platform, game.year].filter(Boolean).join(", ");
   if (game.cover) { const i = el("img", { src: game.cover, alt: "" }); i.onerror = () => i.remove(); $("cover").append(i); }
   $("acts").append(el("a", { className: "btn plain", href: "/player?id=" + id, textContent: "Play" }));
+  facts = await fetch("/api/games/" + id, { credentials: "same-origin" }).then((x) => (x.ok ? x.json() : {})).catch(() => ({}));
   draw();
-  if (game.manual) { mark($("side").querySelector(".it")); frame(game.manual, "Manual"); }
-  else { const first = game.items.find((i) => i.kind !== "link"); if (first) openItem(first, $("side").querySelectorAll(".it")[0]); }
+  const rows = () => [...$("side").querySelectorAll(".it")];
+  if (game.manual) { mark(rows()[1]); frame(game.manual, "Manual"); } else aboutView(rows()[0]);
   found = await fetch("/api/lore/found?id=" + id, { credentials: "same-origin" }).then((x) => x.json()).catch(() => []);
   if (!Array.isArray(found)) found = []; draw();
+  await autoKeep();
 };
 start().catch(() => $("view").replaceChildren(el("div", { className: "empty", textContent: "Something went wrong. Try again in a moment." })));

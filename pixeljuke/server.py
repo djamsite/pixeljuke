@@ -130,6 +130,9 @@ class App:
             return self.play.recent()
         if path == "/api/play/game":
             return self.play.game(int(q["id"])) if re.fullmatch(r"[1-9]\d{0,11}", q.get("id", "")) else None
+        if path == "/api/lore/games":
+            page = int(q["page"]) if re.fullmatch(r"[1-9]\d{0,4}", q.get("page", "")) else 1
+            return self.lore.shelf(q.get("platform", ""), q.get("q", "")[:60], page, q.get("which", ""))
         if path in ("/api/lore/game", "/api/lore/found", "/api/lore/comic"):
             if not re.fullmatch(r"[1-9]\d{0,11}", q.get("id", "")):
                 return None

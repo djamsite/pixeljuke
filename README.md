@@ -206,11 +206,13 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Server https://your-pixelj
 
 ## Lore
 
-Each game has a Lore page (the Lore button on its card, on the back of its box, and in the player): what there is to read about it, in one place.
+Lore has its own button on the dial: all your games, with a search and a console list, and "With a manual" and "Kept in Lore" to narrow them down. Each game has a Lore page (also from its card, the back of its box, and the player): what there is to read about it, in one place. Copies of one game (USA, Europe, Rev 1) share one Lore.
+
+- **About.** The story, who made it, its kind, players, age rating, series, release date and pictures, from what RomM already knows.
 
 - **The manual.** When RomM has the game's manual (it gets them from ScreenScraper), it opens right on the page.
-- **Walkthroughs and wikis.** Lore looks the game up on StrategyWiki and Wikipedia. "Keep" saves the page, and on StrategyWiki every chapter of a walkthrough with it, as one guide to read any time. Their text is free to share (CC BY-SA); the source stays named at the end of each guide.
-- **Find more.** GameFAQs, Neoseeker, Zelda Dungeon and VGMaps don't allow programs to copy their guides, so Lore doesn't: it opens a search for the game there. Save a guide you like (Ctrl+S, or print it to PDF) and add the file.
+- **Walkthroughs and wikis.** Lore looks the game up on StrategyWiki and Wikipedia. The page that is surely this game is kept by itself the first time you open it; for the others, "Keep" saves the page, and on StrategyWiki every chapter of a walkthrough with it, as one guide to read any time. Their text is free to share (CC BY-SA); the source stays named at the end of each guide.
+- **Find more** (shown first only when no walkthrough was found). GameFAQs, Neoseeker, Zelda Dungeon and VGMaps don't allow programs to copy their guides, so Lore doesn't: it opens a search for the game there. Save a guide you like (Ctrl+S, or print it to PDF) and add the file.
 - **Your own files and links.** TXT, HTML, PDF, CBZ (comics, read page by page), XLSX (shown as tables) and pictures, up to 300 MB a file; and links to wikis, maps or videos. They are kept in `data/lore`.
 
 Pages kept from a wiki and HTML files you add are shown in a closed frame: no scripts run in them, and they can only show pictures from the wikis.

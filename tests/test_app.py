@@ -1156,6 +1156,19 @@ class LoreTest(unittest.TestCase):
         self.assertIn('src="https://strategywiki.org/images/a.png"', out)
         self.assertIn("Go ", out)
 
+    def test_copies_of_a_game_share_one_lore(self):
+        r = self.lore.romm
+        r.url, r._rank = "http://romm", lambda g: 0
+        r.lib = [{"id": 7, "name": "Zelda", "platform": "SNES", "man": False}, {"id": 9, "name": "zelda", "platform": "SNES", "man": True},
+                 {"id": 8, "name": "Zelda", "platform": "NES", "man": False}]
+        self.lore.add_link(9, "https://www.vgmaps.com/x", "Maps")
+        self.assertEqual(len(self.lore.game(7)["items"]), 1)  # kept from copy 9, seen from copy 7
+        self.assertEqual(self.lore.game(8)["items"], [])  # another console is another game
+        d = self.lore.shelf("", "", 1, "")
+        self.assertEqual(sorted(g["id"] for g in d["items"]), [8, 9])  # one box per game, the copy with a manual
+        self.assertEqual(next(g for g in d["items"] if g["id"] == 9)["kept"], 1)
+        self.assertEqual(self.lore.shelf("", "", 1, "kept")["total"], 1)
+
     def test_files_must_be_what_they_say(self):
         with self.assertRaises(self.mod.NetError):
             self.lore.add_file(7, "guide.pdf", 10, io.BytesIO(b"<html>evil"))

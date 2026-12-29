@@ -95,14 +95,31 @@ class Lore:
         self.romm, self.folder = romm, folder
         self.lock = threading.Lock()
         self.manuals = {}  # game -> manual path in RomM, or "" when it has none
+        self.homes, self.homes_of = {}, None  # copies of one game (same name, same console) share one Lore
 
     # ----- one game -----
     def _game(self, gid):
         with self.romm.lock:
             return next((g for g in self.romm.lib if g["id"] == gid), None)
 
+    def _home(self, gid):
+        """The first copy of this game: its folder holds the Lore of every copy (USA, Europe, Rev 1...)."""
+        with self.romm.lock:
+            lib = self.romm.lib
+            if self.homes_of is not lib:
+                first = {}
+                for g in lib:
+                    k = (g["platform"], g["name"].casefold())
+                    first[k] = min(first.get(k, g["id"]), g["id"])
+                self.homes = {g["id"]: first[(g["platform"], g["name"].casefold())] for g in lib}
+                self.homes_of = lib
+            return self.homes.get(gid, gid)
+
     def _dir(self, gid):
-        return self.folder / str(int(gid))
+        gid = int(gid)
+        own = self.folder / str(gid)
+        home = self.folder / str(self._home(gid)) if self.romm else own
+        return own if own.is_dir() and not home.is_dir() else home
 
     def _index(self, gid):
         try:
@@ -124,6 +141,9 @@ class Lore:
         return conf
 
     def _manual(self, gid):
+        g = self._game(gid) or {}
+        if "man" in g and not g["man"]:  # RomM's list already says: no manual
+            return ""
         if gid not in self.manuals:
             conf = self._conf()
             home = urllib.parse.urlsplit(conf["url"])[:2]
@@ -133,9 +153,20 @@ class Lore:
             self.manuals[gid] = p if isinstance(p, str) and re.fullmatch(r"[\w./-]{1,300}\.pdf", p) and ".." not in p else ""
         return self.manuals[gid]
 
+    def _copy_manual(self, gid):
+        """This copy's manual, or else the manual of another copy of the same game."""
+        if not self._game(gid):
+            return ""
+        if p := self._manual(gid):
+            return p
+        home = self._home(gid)
+        with self.romm.lock:
+            others = [g["id"] for g in self.romm.lib if g["id"] != gid and self.homes.get(g["id"]) == home and g.get("man", True)]
+        return next((p for o in others[:6] if (p := self._manual(o))), "")
+
     def manual_file(self, gid):
         """The manual RomM keeps, opened."""
-        p = self._manual(gid) if self._game(gid) else ""
+        p = self._copy_manual(gid)
         if not p:
             return None
         conf = self._conf()
@@ -147,7 +178,7 @@ class Lore:
         if not g:
             return None
         try:
-            manual = f"/media/manual/{gid}.pdf" if self._manual(gid) else None
+            manual = f"/media/manual/{gid}.pdf" if self._copy_manual(gid) else None
         except NetError:
             manual = None
         q = urllib.parse.quote_plus
@@ -162,12 +193,71 @@ class Lore:
         return {"id": gid, "name": name, "platform": plat, "year": g.get("year"), "cover": (f"{self.romm.url}/{g.get('cover') or g.get('small')}" if (g.get("cover") or g.get("small")) and self.romm.url else None),
                 "manual": manual, "items": items, "find": find}
 
+    def _kept(self):
+        """How many things each game has in Lore: one look at the folder names, then each index."""
+        out = {}
+        try:
+            for d in self.folder.iterdir():
+                if d.name.isdigit():
+                    n = len(self._index(int(d.name))["items"])
+                    if n:
+                        out[int(d.name)] = n
+        except OSError:
+            pass
+        return out
+
+    def shelf(self, platform, words, page, which, size=60):
+        """The games, for the Lore page: the best known first, with what Lore has for each."""
+        words = words.casefold().split()
+        with self.romm.lock:
+            lib = list(self.romm.lib)
+        kept, count = self._kept(), {}
+        self._home(0)
+        kept = {self.homes.get(k, k): v for k, v in kept.items()}
+        # One box per game: the copy with a manual stands for all its copies
+        one = {}
+        for g in lib:
+            k = (g["platform"], g["name"].casefold())
+            if k not in one or (g.get("man") and not one[k].get("man")):
+                one[k] = g
+        lib = list(one.values())
+        for g in lib:
+            count[g["platform"]] = count.get(g["platform"], 0) + 1
+        home = lambda g: self.homes.get(g["id"], g["id"])  # noqa: E731
+        rows = [g for g in lib if (not platform or g["platform"] == platform) and all(w in g["name"].casefold() for w in words)
+                and (which != "manual" or g.get("man")) and (which != "kept" or kept.get(home(g)))]
+        rows.sort(key=lambda g: (-self.romm._rank(g), g["name"].casefold()) if not words else g["name"].casefold())
+        base = self.romm.url
+        out = lambda g: {"id": g["id"], "name": g["name"], "platform": g["platform"], "year": g.get("year"), "size": g.get("size", 0),  # noqa: E731
+                         "small": f"{base}/{g.get('small') or g.get('cover')}" if (g.get("small") or g.get("cover")) else None,
+                         "cover": f"{base}/{g['cover']}" if g.get("cover") else None, "man": bool(g.get("man")), "kept": kept.get(home(g), 0)}
+        return {"total": len(rows), "more": len(rows) > page * size, "platforms": dict(sorted(count.items())),
+                "manuals": sum(1 for g in lib if g.get("man")), "kept": len(kept), "items": [out(g) for g in rows[(page - 1) * size:page * size]]}
+
     # ----- the free wikis -----
     def _ask(self, site, params):
         base = SITES[site][1]
         url = base + "/w/api.php?" + urllib.parse.urlencode({**params, "format": "json", "formatversion": "2"})
         with fetch(url, lambda u: u.startswith(base + "/"), timeout=30, outside=True) as r:
             return json.loads(r.read(32 << 20))
+
+    def _resolve(self, site, titles, game=False):
+        """The pages these titles are, after redirects, in their order; titles with no page are left out.
+        game: only pages Wikipedia itself calls a game (a name alone may be the film or the TV show)."""
+        ask = {"action": "query", "titles": "|".join(titles[:40]), "redirects": 1}
+        if game:
+            ask["prop"] = "description"
+        r = self._ask(site, ask)["query"]
+        to = {x["from"]: x["to"] for x in r.get("normalized", [])}
+        to2 = {x["from"]: x["to"] for x in r.get("redirects", [])}
+        have = {p["title"] for p in r.get("pages", []) if not p.get("missing") and not p.get("invalid") and (not game or "game" in (p.get("description") or "").lower())}
+        out = []
+        for t in titles:
+            t = to.get(t, t)
+            t = to2.get(t, t)
+            if t in have and t not in out:
+                out.append(t)
+        return out
 
     def found(self, gid):
         """Pages about the game on StrategyWiki and Wikipedia, looked up once a week."""
@@ -179,23 +269,38 @@ class Lore:
         if f and f.get("at", 0) > time.time() - FOUND_DAYS * 86400:
             return f["pages"]
         name = re.sub(r"\s*[\(\[].*?[\)\]]", "", g["name"]).strip() or g["name"]
-        pages, missed = [], False
+        pages, missed, names = [], False, [name]
         try:
+            # "Disney's DuckTales" is "DuckTales" on the wikis
+            names = [name] + ([re.sub(r"^[\w.&-]+'s\s+", "", name)] if re.match(r"^[\w.&-]+'s\s", name) else [])
+            sure = self._resolve("strategywiki", names)[:1]
             hits = self._ask("strategywiki", {"action": "query", "list": "search", "srsearch": name, "srnamespace": 0, "srlimit": 10})["query"]["search"]
             roots = []
             for h in hits:
                 root = h["title"].split("/")[0]
-                if root.lower() not in {r.lower() for r in roots}:  # "Super mario 64" is a redirect to "Super Mario 64"
+                if root not in roots:
                     roots.append(root)
-            # The game's own page first: its name, then the closest names
+            # Many names are redirects to one page: each page once, the game's own page first
             key = re.sub(r"[^a-z0-9]", "", name.lower())
             roots.sort(key=lambda t: (re.sub(r"[^a-z0-9]", "", t.lower()) != key, key not in re.sub(r"[^a-z0-9]", "", t.lower())))
-            pages += [{"site": "strategywiki", "title": t, "url": "https://strategywiki.org/wiki/" + urllib.parse.quote(t.replace(" ", "_"))} for t in roots[:4]]
+            roots = [t for t in sure + self._resolve("strategywiki", roots) if t] if roots else sure
+            seen = []
+            for t in roots:
+                if t not in seen:
+                    seen.append(t)
+            pages += [{"site": "strategywiki", "title": t, "url": "https://strategywiki.org/wiki/" + urllib.parse.quote(t.replace(" ", "_")), "sure": t in sure} for t in seen[:4]]
         except (NetError, OSError, ValueError, KeyError, TypeError):
             missed = True
         try:
-            hits = self._ask("wikipedia", {"action": "query", "list": "search", "srsearch": f"{name} video game", "srnamespace": 0, "srlimit": 3})["query"]["search"]
-            pages += [{"site": "wikipedia", "title": h["title"], "url": "https://en.wikipedia.org/wiki/" + urllib.parse.quote(h["title"].replace(" ", "_"))} for h in hits[:2]]
+            # The article of the game itself, when one has its name; else what a search finds
+            year = g.get("year")
+            sure = self._resolve("wikipedia", [t for n in names for t in ([f"{n} ({year} video game)"] if year else []) + [f"{n} (video game)", n]], game=True)[:1]
+            if not sure:
+                hits = self._ask("wikipedia", {"action": "query", "list": "search", "srsearch": f"{name} video game", "srnamespace": 0, "srlimit": 3})["query"]["search"]
+                titles = [h["title"] for h in hits[:2]]
+            else:
+                titles = sure
+            pages += [{"site": "wikipedia", "title": t, "url": "https://en.wikipedia.org/wiki/" + urllib.parse.quote(t.replace(" ", "_")), "sure": t in sure} for t in titles]
         except (NetError, OSError, ValueError, KeyError, TypeError):
             missed = True
         # A site that didn't answer is asked again in an hour, not in a week

@@ -192,7 +192,7 @@ let listAt = 0; const roomy = matchMedia("(min-width:1100px)"), grow = (x) => {
   big.wake();
 };
 // Under the big screen the tops of the boxes from the list peek out: press them and the list slides in
-const LISTS = { music: "Your albums", free: "Free music", radio: "Your stations", games: "Games shelf", play: "Games to play", settings: "Settings" };
+const LISTS = { music: "Your albums", free: "Free music", radio: "Your stations", games: "Games shelf", play: "Games to play", lore: "Lore of your games", settings: "Settings" };
 const edge = () => {
   const word = page() === "games" && kindNow ? SHELVES.find(([k]) => k === kindNow)[2] : LISTS[page()], all = [...$("main").querySelectorAll(".boxes .game, .rw, .item")], near = Math.max(0, all.findIndex((e) => e.offsetParent && e.offsetTop + e.offsetHeight > $("low").scrollTop));
   const some = [...all.slice(near), ...all.slice(0, near)].slice(0, 32).map((e) => { const name = e.querySelector("b")?.textContent || "", img = e.querySelector("img"), i = h("i", {}, pic(img?.getAttribute("src"), name)); i.style.setProperty("--c", spine(name)); i.firstChild.loading = "eager"; return i; });
@@ -422,7 +422,7 @@ const shown = () => { const g = tv.game; $("idle").hidden = !!g || !!cur(); side
 let level = Number(localStorage.level ?? (localStorage.vol ?? 73) * 0.3), silent = false; if (!(level >= 0 && level <= 30)) level = 22;
 const loudness = () => (silent ? 0 : (level / 30) ** 2), louder = () => { audio.volume = (level / 30) ** 2; audio.muted = silent; tv.loud(); dials.volume(level, silent); $("loud").value = silent ? 0 : level; fill($("loud")); };
 $("loud").oninput = () => { level = +$("loud").value; silent = false; localStorage.level = level; louder(); };
-const PAGES = [["music", "Music library", "music"], ["free", "Free music", "free"], ["radio", "Radio", "radio"], ["games", "Games", "game"], ["play", "Play", "play"], ["settings", "Settings", "gear"]];
+const PAGES = [["music", "Music library", "music"], ["free", "Free music", "free"], ["radio", "Radio", "radio"], ["games", "Games", "game"], ["play", "Play", "play"], ["lore", "Lore", "book"], ["settings", "Settings", "gear"]];
 const page = () => { const p = location.hash.slice(1).split("/")[0]; return p === "upload" || !PAGES.some(([k]) => k === p) ? "music" : p; }, pageAt = () => PAGES.findIndex(([k]) => k === page());
 let knob = {}, kindNow = ""; const dial = (k) => { knob = k; dials.console("Console", k.list || [], Math.max(0, k.at || 0)); dials.order(k.ways ? (k.ways.find(([w]) => w === k.way) || k.ways[0])[1] : ""); };
 const hush = (x) => { silent = x; louder(); paint(); };
@@ -603,6 +603,7 @@ const VIEW = {
     if (put(top("Radio", "Your browser plays each station directly from its own server."), h("h2", {}, "Your stations"), kept, h("h2", {}, "Find more stations"), h("p", { class: "soft" }, "Press Keep to add a station to your list. You can keep up to 200."), f, chips, out, h("p", { class: "soft after" }, "The list comes from Radio Browser, where anybody can add a station. Pixeljuke cannot check if a station has the rights to its music, so look at its page first."), h("h2", {}, "Add one by hand"), own)) find(radioWord);
   },
   async play(put, id, here) { return playPage(put, here); },
+  async lore(put, id, here) { return lorePage(put, here); },
   async games(put, id, here) {
     const i = (about = await api("videos/info"));
     if (i.mode === "off") return put(top("Games"), h("div", { class: "note" }, h("p", {}, "Games are an extra. There are three ways to get them, and one is enough:"), h("ul", {}, h("li", {}, "RomM, a program that keeps your game collection."), h("li", {}, "A games folder with clips of your own."), h("li", {}, "Only a free key from IGDB: the best known games of the consoles you pick, with their trailers.")), btn("Set up games", () => go("settings"))));
@@ -710,6 +711,27 @@ const playPage = async (put, here) => {
   const recent = await api("play/recent").catch(() => ({ items: [] })); if (!here()) return;
   const carry = recent.items.length ? h("section", { class: "carry" }, h("h2", {}, "Carry on playing"), h("div", { class: "boxes strip" }, recent.items.slice(0, 12).map(playTile))) : "";
   if (put(top("Play", "Your RomM games, played in the browser: keyboard, game controller, or touch buttons on a phone."), carry, h("div", { class: "tools" }, plat, find), chips, count, grid, more)) await fresh();
+};
+// Lore: every game, with its manual and guides. A game opens its own Lore page.
+const loreAt = { platform: "", which: "", q: "" };
+const loreTile = (g) => h("div", { class: "game" }, h("a", { class: "pbox", href: "/lore?id=" + g.id, "aria-label": `Lore of ${g.name}, ${g.platform}` }, box(g),
+  g.kept ? h("i", { class: "pwhere browser" }, `${g.kept} kept`) : g.man ? h("i", { class: "pwhere" }, "Manual") : ""), h("b", {}, g.name), h("span", {}, [g.platform, g.year].filter(Boolean).join(", ")));
+const lorePage = async (put, here) => {
+  if (about.mode !== "romm") { await learn(); }
+  if (about.mode !== "romm") return put(top("Lore", "Lore uses the games in RomM. Connect RomM in Settings first.", btn("Settings", () => go("settings"), true, "gear")));
+  const grid = h("div", { class: "boxes" }), more = h("div", { class: "more" }), count = h("p", { class: "soft" }), plat = h("select", { "aria-label": "Console" }); let sheet = 0, my = 0;
+  const ways = [["", "All"], ["manual", "With a manual"], ["kept", "Kept in Lore"]];
+  const chips = h("div", { class: "chips" }, ways.map(([k, t]) => h("button", { type: "button", "data-k": k, onclick: guard(() => { loreAt.which = k; return fresh(); }) }, t)));
+  const load = async () => {
+    const mine = my, d = await api("lore/games?" + new URLSearchParams({ platform: loreAt.platform, which: loreAt.which, q: loreAt.q, page: sheet + 1 })); if (mine !== my || !here()) return; sheet++;
+    if (plat.options.length < 2) { plat.replaceChildren(h("option", { value: "" }, "All consoles"), ...Object.entries(d.platforms).map(([p, c]) => h("option", { value: p }, `${p} (${c})`))); plat.value = loreAt.platform; }
+    count.textContent = `${many(d.total, "game")}. ${d.manuals.toLocaleString("en")} of your games have their manual; ${many(d.kept, "game")} ${d.kept === 1 ? "has" : "have"} guides or files kept in Lore.`;
+    grid.append(...d.items.map(loreTile)); more.replaceChildren(d.more ? btn("Show more", load, true) : "");
+  };
+  const fresh = async () => { if (!here()) return; my++; sheet = 0; grid.replaceChildren(); more.replaceChildren(); chips.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.k === loreAt.which))); await load(); };
+  plat.onchange = guard(() => { loreAt.platform = plat.value; return fresh(); });
+  let t; const find = h("input", { type: "search", value: loreAt.q, placeholder: "Find a game", "aria-label": "Find a game", maxlength: 60, oninput: () => { clearTimeout(t); t = setTimeout(guard(() => { loreAt.q = find.value.trim(); return fresh(); }), 300); } });
+  if (put(top("Lore", "Manuals, walkthroughs, wiki pages and your own notes, for every game. Open a game to read."), h("div", { class: "tools" }, plat, find), chips, count, grid, more)) await fresh();
 };
 const songRow = (t, i, list) => h("li", t.disc && t.disc !== list[i - 1]?.disc ? { "data-disc": t.disc } : {}, h("button", { class: "song", "data-play": t.key, onclick: () => start(list, i) }, h("i", {}, i + 1), h("span", {}, t.title, t.by && h("small", {}, t.by))), heart("songs", t.key, t.title));
 const loved = async (put) => {

@@ -349,30 +349,32 @@ const shotsRow = (g) => {
 const bigShot = (list, i) => {
   document.getElementById("shot")?.remove(); tv.cover(true);
   const img = h("img", { src: list[i], alt: "" }), go = (d) => { i = (i + d + list.length) % list.length; img.src = list[i]; };
-  const bye = () => { el.remove(); tv.cover(false); removeEventListener("keydown", keys, true); }, keys = (e) => { if (e.key === "Escape") bye(); else if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else return; e.preventDefault(); e.stopPropagation(); };
+  const bye = () => { el.remove(); tv.cover(!!document.getElementById("boxpop")); removeEventListener("keydown", keys, true); }, keys = (e) => { if (e.key === "Escape") bye(); else if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else return; e.preventDefault(); e.stopPropagation(); };
   const el = h("div", { id: "shot", role: "dialog", "aria-label": "Picture of the game", onclick: (e) => e.target === el && bye() }, img, list.length > 1 ? h("button", { type: "button", class: "prev", "aria-label": "Previous picture", onclick: () => go(-1) }, "\u2039") : "", list.length > 1 ? h("button", { type: "button", class: "next", "aria-label": "Next picture", onclick: () => go(1) }, "\u203a") : "", h("button", { type: "button", class: "x", "aria-label": "Close", onclick: () => bye() }, "\u00d7"));
   document.body.append(el); addEventListener("keydown", keys, true); el.querySelector(".x").focus();
 };
-// The cover in the panel pops out as a 3D box over the video, and turns round to show its back. No second video.
+// The cover in the panel pops out as a 3D box over the video. A click turns it round to its back, the next click puts it away. No second video.
 const boxPop = (g, from) => {
   if (document.getElementById("boxpop")) return;
   const r = from.getBoundingClientRect(), src = g.cover || g.small;
   const front = h("div", { class: "face front" }, src ? h("img", { src, alt: "" }) : pattern(g.name));
   const facts = h("dl", {}), shots = h("div", { class: "bshots" }), about = h("p", {}, g.about || "");
-  const back = h("div", { class: "face back" }, h("h3", {}, g.name), h("div", { class: "bsub" }, [g.platform, g.year].filter(Boolean).join(" \u00b7 ")), about, shots, facts,
+  const back = h("div", { class: "face back" }, h("div", { class: "bscroll" }, h("h3", {}, g.name), h("div", { class: "bsub" }, [g.platform, g.year].filter(Boolean).join(" \u00b7 ")), about, shots, facts),
     h("div", { class: "bbar" }, playLink(g) || "", g.link ? h("a", { class: "btn plain", href: g.link, target: "_blank", rel: "noopener noreferrer" }, g.id > 0 ? "Open in RomM" : "Open in IGDB") : ""));
-  const cube = h("div", { class: "cube" }, front, back), fly = h("div", { class: "fly" }, cube);
-  const turn = h("button", { type: "button", class: "btn turnit", onclick: () => { const b = el.classList.toggle("back"); turn.textContent = b ? "Turn to the front" : "Turn round"; } }, "Turn round");
-  const el = h("div", { id: "boxpop", role: "dialog", "aria-label": g.name, onclick: (e) => e.target === el && bye() }, fly, turn, h("button", { type: "button", class: "x", "aria-label": "Close", onclick: () => bye() }, "\u00d7"));
+  const cube = h("div", { class: "cube", title: "Click to turn it round, click again to put it away" }, front, back), fly = h("div", { class: "fly" }, cube);
+  // Buttons, links, pictures and the story's scroll keep their own clicks
+  cube.onclick = (e) => { if (e.target.closest("a,button,.bshots img") || window.getSelection()?.toString()) return; if (el.classList.contains("back")) bye(); else el.classList.add("back"); };
+  const el = h("div", { id: "boxpop", role: "dialog", "aria-label": g.name, onclick: (e) => e.target === el && bye() }, fly, h("p", { class: "bhint" }, "Click the box to turn it, click again to put it away"), h("button", { type: "button", class: "x", "aria-label": "Close", onclick: () => bye() }, "\u00d7"));
   fly.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
   const bye = () => { el.classList.remove("on", "back"); fly.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`; setTimeout(() => el.remove(), 450); document.body.classList.remove("boxing"); tv.cover(false); removeEventListener("keydown", keys, true); };
-  const keys = (e) => { if (e.key === "Escape") bye(); else return; e.preventDefault(); e.stopPropagation(); };
+  const keys = (e) => { if (document.getElementById("shot")) return; if (e.key === "Escape") bye(); else if ((e.key === "Enter" || e.key === " ") && e.target === document.body) cube.click(); else return; e.preventDefault(); e.stopPropagation(); };
   document.body.append(el); document.body.classList.add("boxing"); tv.cover(true); addEventListener("keydown", keys, true);
   const H = Math.min(innerHeight * 0.72, 620), W = Math.min(H * 0.75, innerWidth * 0.8);
-  requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add("on"); fly.style.cssText = `left:${(innerWidth - W) / 2}px;top:${(innerHeight - H) / 2 - 20}px;width:${W}px;height:${H}px`; turn.focus(); }));
+  requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.add("on"); fly.style.cssText = `left:${(innerWidth - W) / 2}px;top:${(innerHeight - H) / 2 - 20}px;width:${W}px;height:${H}px`; }));
   const put = (f) => {
     if (f.about) about.textContent = f.about;
-    (f.shots || []).slice(0, 4).forEach((u) => { const i = h("img", { src: u, alt: "", loading: "lazy" }); i.onerror = () => i.remove(); shots.append(i); });
+    const list = (f.shots || []).slice(0, 6);
+    list.forEach((u, n) => { const i = h("img", { src: u, alt: "Screenshot " + (n + 1), loading: "lazy", tabindex: 0, role: "button" }); i.onerror = () => i.remove(); i.onclick = () => bigShot(list, n); i.onkeydown = (e) => { if (e.key === "Enter") bigShot(list, n); }; shots.append(i); });
     const rows = [["Made by", (f.dev || []).join(", ")], ["Kind", (f.kind || g.genres || []).join(", ")], ["Players", f.players || g.players], ["Age", (f.age || []).join(", ")], ["Score", g.score > 0 ? g.score + " of 100" : ""]].filter(([, v]) => v);
     facts.replaceChildren(...rows.flatMap(([a, b]) => [h("dt", {}, a), h("dd", {}, b)]));
   };
